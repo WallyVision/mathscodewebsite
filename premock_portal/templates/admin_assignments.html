@@ -6,10 +6,10 @@
 <form method="post" class="card">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
   <div class="form-row">
-    <label>Teacher <select name="teacher_id">{% for t in teachers %}<option value="{{ t.id }}">{{ t.full_name }} ({{ t.username }})</option>{% endfor %}</select></label>
+    <label>Teacher <select name="teacher_id"><option value="">— choose later —</option>{% for t in teachers %}<option value="{{ t.id }}">{{ t.full_name }} ({{ t.username }})</option>{% endfor %}</select></label>
     <label>Class <select name="class_id" id="asg-class">{% for c in classes %}<option value="{{ c.id }}" data-level="{{ c.level }}">{{ c.name }} ({{ c.level }} Level)</option>{% endfor %}</select></label>
   </div>
-  <fieldset class="checks" id="asg-subjects"><legend>Subjects (tick one or more)</legend>
+  <fieldset class="checks" id="asg-subjects"><legend>Subjects (tick one or more) · <a href="#" id="tick-all">tick all</a></legend>
     {% for s in subjects %}<label data-level="{{ s.level }}"><input type="checkbox" name="subject_id" value="{{ s.id }}"> {{ s.name }}</label>{% endfor %}
   </fieldset>
   <button class="btn primary">Assign</button>
@@ -40,5 +40,9 @@ function syncSubjects() {
   });
 }
 if (cls) { cls.addEventListener('change', syncSubjects); syncSubjects(); }
+document.getElementById('tick-all')?.addEventListener('click', e => {
+  e.preventDefault();
+  document.querySelectorAll('#asg-subjects label').forEach(l => { if (l.style.display !== 'none') l.querySelector('input').checked = true; });
+});
 </script>
 {% endblock %}

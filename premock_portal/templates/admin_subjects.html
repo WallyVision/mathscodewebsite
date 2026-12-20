@@ -4,7 +4,15 @@
 <h1>Subjects</h1>
 <p class="muted">The subject score is a weighted percentage: each paper's mark is divided by its maximum, multiplied by its weight, and the total is divided by the sum of the weights. Equal weights give every paper the same importance. The code (e.g. MAT) heads the column on the result sheet.</p>
 {% for code, lv in LEVELS.items() %}
-<h2>{{ lv.name_en }} <small class="muted">({{ lv.papers|length }} papers)</small></h2>
+<div class="heading-row">
+  <h2>{{ lv.name_en }} <small class="muted">({{ lv.papers|length }} papers)</small></h2>
+  <div>
+    <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="standard"><input type="hidden" name="level" value="{{ code }}">
+      <button class="btn small">Add the standard {{ code }} Level subjects</button></form>
+    <form method="post" class="inline" onsubmit="return confirm('Make every {{ code }} Level class take all {{ code }} Level subjects?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="all_classes"><input type="hidden" name="level" value="{{ code }}">
+      <button class="btn small">Give all subjects to every {{ code }} Level class</button></form>
+  </div>
+</div>
 <table class="grid subjects">
   <thead><tr><th>Order</th><th>Subject</th><th>Code</th>{% for p in lv.papers %}<th>{{ p|upper }} max</th><th>{{ p|upper }} weight</th>{% endfor %}<th></th></tr></thead>
   <tbody>
@@ -26,7 +34,7 @@
     <td><input form="new{{ code }}" name="name" placeholder="New {{ code }} Level subject" required></td>
     <td><input form="new{{ code }}" name="code" class="tiny"></td>
     {% for p in lv.papers %}<td><input form="new{{ code }}" name="{{ p }}_max" value="100" class="tiny"></td><td><input form="new{{ code }}" name="{{ p }}_weight" value="1" class="tiny"></td>{% endfor %}
-    <td><button form="new{{ code }}" class="btn small primary">Add</button></td>
+    <td class="nowrap"><label class="check small-check"><input form="new{{ code }}" type="checkbox" name="all_classes" value="1" checked> every class</label><button form="new{{ code }}" class="btn small primary">Add</button></td>
   </tr>
   </tbody>
 </table>

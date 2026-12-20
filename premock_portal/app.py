@@ -40,6 +40,7 @@ from database import (
     query,
     set_setting,
     DEFAULT_SETTINGS,
+    STANDARD_SUBJECTS,
 )
 from grading import (
     LEVELS,
@@ -592,8 +593,12 @@ def admin_classes():
             elif query("SELECT 1 FROM classes WHERE name = ? AND level = ?", (name, level), one=True):
                 flash("That class already exists.", "error")
             else:
-                execute("INSERT INTO classes (name, level) VALUES (?, ?)", (name, level))
-                flash(f"Class {name} added.", "success")
+                cid = execute("INSERT INTO classes (name, level) VALUES (?, ?)", (name, level))
+                msg = f"Class {name} added."
+                if request.form.get("all_subjects") == "1":
+                    n = _give_subjects_to_classes(level, class_ids=[cid])
+                    msg += f" It takes all {n} {level} Level subjects; choose their teachers on the Assignments page."
+                flash(msg, "success")
         elif action == "delete":
             cid = request.form.get("class_id", type=int)
             execute("DELETE FROM classes WHERE id = ?", (cid,))
@@ -717,6 +722,21 @@ def _import_students(text, class_id):
 # --------------------------------------------------------------------------
 # Management: subjects
 # --------------------------------------------------------------------------
+def _give_subjects_to_classes(level, class_ids=None, subject_ids=None):
+    """Create (teacher-less) assignments so the classes take the subjects.
+    Existing assignments are kept. Returns the number of subjects involved."""
+    conn = get_db()
+    if class_ids is None:
+        class_ids = [r["id"] for r in conn.execute("SELECT id FROM classes WHERE level = ?", (level,))]
+    if subject_ids is None:
+        subject_ids = [r["id"] for r in conn.execute("SELECT id FROM subjects WHERE level = ?", (level,))]
+    for cid in class_ids:
+        for sid in subject_ids:
+            conn.execute("INSERT OR IGNORE INTO assignments (class_id, subject_id) VALUES (?, ?)", (cid, sid))
+    conn.commit()
+    return len(subject_ids)
+
+
 def _subject_form(level):
     vals = {"name": request.form.get("name", "").strip(), "code": request.form.get("code", "").strip() or None}
     vals["sort_order"] = int(to_float(request.form.get("sort_order"), 0))
@@ -756,13 +776,17 @@ def admin_subjects():
                 if query("SELECT 1 FROM subjects WHERE name = ? AND level = ?", (vals["name"], level), one=True):
                     flash("That subject already exists at this level.", "error")
                 else:
-                    execute(
+                    new_id = execute(
                         "INSERT INTO subjects (name, code, level, p1_max, p2_max, p3_max, p1_weight, p2_weight, p3_weight, sort_order) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (vals["name"], vals["code"], level, vals["p1_max"], vals["p2_max"], vals["p3_max"],
                          vals["p1_weight"], vals["p2_weight"], vals["p3_weight"], vals["sort_order"]),
                     )
-                    flash(f"{vals['name']} added.", "success")
+                    msg = f"{vals['name']} added."
+                    if request.form.get("all_classes") == "1":
+                        _give_subjects_to_classes(level, subject_ids=[new_id])
+                        msg += f" Every {level} Level class now takes it."
+                    flash(msg, "success")
             else:
                 execute(
                     "UPDATE subjects SET name = ?, code = ?, p1_max = ?, p2_max = ?, p3_max = ?, p1_weight = ?, "
@@ -772,6 +796,28 @@ def admin_subjects():
                 )
                 audit(g.user["id"], "update_subject", vals["name"])
                 flash(f"{vals['name']} updated.", "success")
+        elif action == "standard":
+            level = request.form.get("level", "")
+            if level not in LEVELS:
+                abort(400)
+            conn = get_db()
+            start = conn.execute("SELECT COALESCE(MAX(sort_order) + 1, 0) FROM subjects WHERE level = ?", (level,)).fetchone()[0]
+            added = 0
+            for i, (name, code) in enumerate(STANDARD_SUBJECTS[level]):
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO subjects (name, code, level, p3_max, p3_weight, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
+                    (name, code, level, 100 if level == "A" else None, 1 if level == "A" else None, start + i),
+                )
+                added += cur.rowcount
+            conn.commit()
+            audit(g.user["id"], "standard_subjects", level)
+            flash(f"{added} {level} Level subject(s) added. Check each paper's maximum mark and weight below.", "success")
+        elif action == "all_classes":
+            level = request.form.get("level", "")
+            if level not in LEVELS:
+                abort(400)
+            n = _give_subjects_to_classes(level)
+            flash(f"Every {level} Level class now takes all {n} {level} Level subjects. Choose teachers on the Assignments page.", "success")
         elif action == "delete":
             sid = request.form.get("subject_id", type=int)
             execute("DELETE FROM subjects WHERE id = ?", (sid,))
@@ -810,12 +856,17 @@ def admin_assignments():
                     )
                     if cur.rowcount:
                         added += 1
+                    elif teacher_id and get_db().execute(
+                        "UPDATE assignments SET teacher_id = ? WHERE class_id = ? AND subject_id = ? AND teacher_id IS NULL",
+                        (teacher_id, class_id, sid),
+                    ).rowcount:
+                        added += 1  # the class already took it; it now has its teacher
                     else:
                         skipped += 1
                 get_db().commit()
                 msg = f"{added} assignment(s) added."
                 if skipped:
-                    msg += f" {skipped} skipped (already assigned or a different level)."
+                    msg += f" {skipped} skipped (already has a teacher, or a different level)."
                 flash(msg, "success" if added else "error")
         elif action == "reassign":
             execute(

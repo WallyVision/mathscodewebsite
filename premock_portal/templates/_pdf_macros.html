@@ -33,7 +33,7 @@
       <td class="name">{{ st.name }}</td>
       {% if not data.class_name %}<td>{{ st.class_name }}</td>{% endif %}
       {% for s in data.subjects %}{% set gr = st.grades.get(s.id) %}
-        <td class="{{ 'dim' if not gr or gr in ('ABS', 'INC') }}">{{ gr or '—' }}</td>
+        <td class="{{ 'dim' if not gr or gr in ('ABS', 'INC') }}">{{ '—' if gr is none else gr }}</td>
       {% endfor %}
       <td class="strong">{{ st.passed_count if st.sat else '—' }}</td>
     </tr>
@@ -44,7 +44,7 @@
   <b>Subjects / <i>Matières</i>:</b>
   {% for s in data.subjects %}{% if s.code %}{{ s.code }} = {{ s.name }}{% if not loop.last %}; {% endif %}{% endif %}{% endfor %}
   &nbsp;·&nbsp; <b>Pass grades / <i>Mentions de réussite</i>:</b> {{ data.scale|selectattr('is_pass')|map(attribute='grade')|join(', ') }}
-  &nbsp;·&nbsp; ABS = Absent &nbsp;·&nbsp; — = not registered / <i>non inscrit</i>{% if data.summary.incomplete_entries %} &nbsp;·&nbsp; INC = incomplete / <i>incomplet</i>{% endif %}
+  &nbsp;·&nbsp; ABS = Absent &nbsp;·&nbsp; — = not registered / <i>non inscrit</i>{% if data.summary.pending_entries %} &nbsp;·&nbsp; blank = mark not yet entered / <i>note non encore saisie</i>{% endif %}{% if data.summary.incomplete_entries %} &nbsp;·&nbsp; INC = incomplete / <i>incomplet</i>{% endif %}
 </div>
 {% endif %}
 {% endmacro %}

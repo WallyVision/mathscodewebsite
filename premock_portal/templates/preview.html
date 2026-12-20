@@ -22,8 +22,8 @@
     <tr class="{{ '' if st.sat else 'muted' }}">
       <td>{{ loop.index }}</td>{% if data.show_candidate %}<td>{{ st.candidate_no or '' }}</td>{% endif %}<td>{{ st.matricule or '' }}</td><td class="left">{{ st.name }}</td>
       {% if not data.class_name %}<td>{{ st.class_name }}</td>{% endif %}
-      {% for s in data.subjects %}{% set gr = st.grades.get(s.id, '') %}
-        <td class="{{ 'pass' if gr in data.passing_grades else ('fail' if gr and gr not in ('ABS','INC') else 'dim') }}">{{ gr or '—' }}</td>
+      {% for s in data.subjects %}{% set gr = st.grades.get(s.id) %}
+        <td class="{{ 'pass' if gr in data.passing_grades else ('fail' if gr and gr not in ('ABS','INC') else 'dim') }}">{{ '—' if gr is none else gr }}</td>
       {% endfor %}
       <td><b>{{ st.passed_count }}</b></td>
     </tr>

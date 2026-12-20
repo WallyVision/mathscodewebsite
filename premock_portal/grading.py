@@ -92,7 +92,7 @@ def compile_results(level, class_id=None):
     students = [
         dict(r)
         for r in query(
-            "SELECT s.id, s.candidate_no, s.matricule, s.name, c.name AS class_name "
+            "SELECT s.id, s.candidate_no, s.matricule, s.name, s.class_id, c.name AS class_name "
             "FROM students s JOIN classes c ON c.id = s.class_id WHERE c.level = ?" + class_filter,
             args,
         )
@@ -107,6 +107,18 @@ def compile_results(level, class_id=None):
     ):
         marks[(m["student_id"], m["subject_id"])] = m
 
+    # Subjects each class takes (its assignments): they get a column even
+    # before any mark is entered, and a student with no mark yet is blank.
+    taken = {
+        (r["class_id"], r["subject_id"])
+        for r in query(
+            "SELECT a.class_id, a.subject_id FROM assignments a JOIN classes c ON c.id = a.class_id "
+            "WHERE c.level = ?" + class_filter,
+            args,
+        )
+    }
+    taken_subjects = {sid for _cid, sid in taken}
+
     subject_by_id = {s["id"]: s for s in subjects}
     stats = {
         s["id"]: {"sat": 0, "passed": 0, "absent": 0, "incomplete": 0, "grades": [], "dist": {g: 0 for g in order}}
@@ -118,11 +130,16 @@ def compile_results(level, class_id=None):
         st["sat_count"] = 0
         st["passed_count"] = 0
         st["incomplete"] = 0
+        st["pending"] = 0
         for subj in subjects:
             mark = marks.get((st["id"], subj["id"]))
             status = mark_status(mark, level)
             sstat = stats[subj["id"]]
-            if status == "absent":
+            if status == "empty" and (st["class_id"], subj["id"]) in taken:
+                st["grades"][subj["id"]] = ""  # takes the subject, mark not entered yet
+                st["pending"] += 1
+                sstat["pending"] = sstat.get("pending", 0) + 1
+            elif status == "absent":
                 st["grades"][subj["id"]] = "ABS"
                 sstat["absent"] += 1
             elif status == "partial":
@@ -146,7 +163,10 @@ def compile_results(level, class_id=None):
         st["passed_4_plus"] = st["passed_count"] >= threshold
 
     # Only print columns for subjects someone in this cohort registered for.
-    shown = [s for s in subjects if stats[s["id"]]["sat"] or stats[s["id"]]["absent"] or stats[s["id"]]["incomplete"]]
+    shown = [
+        s for s in subjects
+        if s["id"] in taken_subjects or stats[s["id"]]["sat"] or stats[s["id"]]["absent"] or stats[s["id"]]["incomplete"]
+    ]
 
     subject_stats = []
     for subj in shown:
@@ -160,6 +180,7 @@ def compile_results(level, class_id=None):
                 "failed": s["sat"] - s["passed"],
                 "absent": s["absent"],
                 "incomplete": s["incomplete"],
+                "pending": s.get("pending", 0),
                 "pass_rate": round(100.0 * s["passed"] / s["sat"], 1) if s["sat"] else 0.0,
                 "highest": graded[0] if graded else "-",
                 "lowest": graded[-1] if graded else "-",
@@ -200,6 +221,7 @@ def compile_results(level, class_id=None):
             "subject_passes": total_pass_entries,
             "overall_pass_rate": round(100.0 * total_pass_entries / total_sat_entries, 1) if total_sat_entries else 0.0,
             "incomplete_entries": sum(x["incomplete"] for x in subject_stats),
+            "pending_entries": sum(x["pending"] for x in subject_stats),
         },
     }
 

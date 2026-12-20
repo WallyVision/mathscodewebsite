@@ -107,12 +107,13 @@ and the schema and defaults are created on start-up when missing. `/healthz` ret
 ## First-time setup checklist (VP)
 
 1. **Letterhead:** school names in English and French, address, academic year, logo.
-2. **Subjects:** add O Level and A Level subjects with short codes (the codes head the result-sheet columns)
-   and each paper's maximum mark and weight.
+2. **Subjects:** press *Add the standard O Level subjects* (and A Level), then adjust: rename, add or delete
+   subjects, and set each paper's maximum mark and weight. The short codes head the result-sheet columns.
 3. **Classes**, then each class's **students** (paste or upload a CSV). Class lists hold students' personal
    data: import them through the app rather than committing them to this repository, which is public.
 4. **Users:** create teacher accounts.
-5. **Assignments:** give each class/subject pair to its teacher.
+5. **Assignments:** a class created with "Takes every subject" already has all its subjects; give each one
+   its teacher here. Every subject a class takes shows on the result sheet, blank until its marks are entered.
 6. **Grading:** check the scales and the "passed N subjects" threshold.
 7. Watch the **submission tracker**, then download the sheets.
 

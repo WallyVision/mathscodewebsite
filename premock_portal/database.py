@@ -104,6 +104,21 @@ DEFAULT_GRADE_SCALES = {
     "A": [("A", 80, 1), ("B", 70, 1), ("C", 60, 1), ("D", 50, 1), ("E", 40, 1), ("F", 0, 0)],
 }
 
+# Standard subject lists, loaded with one button on the Subjects page.
+# (name, code); maximum marks and weights start at 100 and 1 per paper.
+STANDARD_SUBJECTS = {
+    "O": [
+        ("English Language", "ENG"), ("French", "FRE"), ("Mathematics", "MAT"), ("Additional Mathematics", "AMA"),
+        ("Physics", "PHY"), ("Chemistry", "CHE"), ("Biology", "BIO"), ("Computer Science", "CSC"),
+        ("Geography", "GEO"), ("History", "HIS"), ("Economics", "ECO"), ("Literature in English", "LIT"),
+    ],
+    "A": [
+        ("Pure Mathematics with Mechanics", "PMM"), ("Pure Mathematics with Statistics", "PMS"),
+        ("Further Mathematics", "FMA"), ("Physics", "PHY"), ("Chemistry", "CHE"), ("Biology", "BIO"),
+        ("Computer Science", "CSC"), ("Economics", "ECO"), ("Geography", "GEO"), ("History", "HIS"),
+    ],
+}
+
 DEFAULT_SETTINGS = {
     # Letterhead, laid out as on the school's own documents:
     # French on the left, logo in the middle, English on the right.

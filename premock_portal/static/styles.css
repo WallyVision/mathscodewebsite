@@ -103,3 +103,5 @@ table.grid { width: 100%; border-collapse: collapse; background: #fff; border: 1
 @media (max-width: 720px) {
   .kpis { grid-template-columns: repeat(3, 1fr); } .two-col { grid-template-columns: 1fr; } .cards { grid-template-columns: 1fr; } .columns { columns: 1; }
 }
+label.check { display: flex; align-items: center; gap: .35rem; flex: 0 0 auto !important; }
+.small-check { font-size: .8rem; margin: 0 .4rem 0 0; display: inline-flex !important; }

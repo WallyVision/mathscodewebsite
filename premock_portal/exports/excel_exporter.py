@@ -243,7 +243,7 @@ def build_results(data, lh, generated):
 
     for i, st in enumerate(data["students"], start=1):
         values = [i] + [c[2](st) for c in cols[1:]]
-        values += [st["grades"].get(s["id"]) or "—" for s in data["subjects"]]
+        values += ["—" if st["grades"].get(s["id"]) is None else st["grades"][s["id"]] for s in data["subjects"]]
         values.append(st["passed_count"] if st["sat"] else "—")
         for c, v in enumerate(values, start=1):
             cell = ws.cell(row=row, column=c, value=v)
@@ -261,7 +261,7 @@ def build_results(data, lh, generated):
 
     codes = "; ".join(f"{s['code']} = {s['name']}" for s in data["subjects"] if s["code"])
     passes = ", ".join(g["grade"] for g in data["scale"] if g["is_pass"])
-    legend = (f"Subjects: {codes}.   " if codes else "") + f"Pass grades: {passes}.   ABS = Absent   — = not registered"
+    legend = (f"Subjects: {codes}.   " if codes else "") + f"Pass grades: {passes}.   ABS = Absent   — = not registered" + ("   blank = mark not yet entered" if data["summary"]["pending_entries"] else "")
     _merge_text(ws, row, 1, ncols, legend, _font(8, italic=True), Alignment(horizontal="left", vertical="top", wrap_text=True), height=28)
     row += 2
 
