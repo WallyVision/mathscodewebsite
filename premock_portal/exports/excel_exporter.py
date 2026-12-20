@@ -35,46 +35,103 @@ def _merge_text(ws, row, c1, c2, text, font, align=CENTER, height=None):
     return cell
 
 
-def _letterhead(ws, lh, ncols):
-    """Rows 1-8: English block left, logo centre, French block right."""
-    ncols = max(ncols, 9)
-    side = max(3, round(ncols * 0.4))
-    left = (1, side)
-    right = (ncols - side + 1, ncols)
-    lines = [
-        ("republic", _font(10, bold=True)),
-        ("motto", _font(9, italic=True)),
-        (None, _font(8)),
-        ("ministry", _font(9, bold=True)),
-        (None, _font(8)),
-        ("school_name", _font(12, bold=True)),
-        ("address", _font(9)),
-    ]
-    for i, (key, font) in enumerate(lines, start=1):
-        en = lh.get(f"{key}_en", "") if key else "********"
-        fr = lh.get(f"{key}_fr", "") if key else "********"
-        _merge_text(ws, i, *left, en, font)
-        _merge_text(ws, i, *right, fr, font)
-        ws.row_dimensions[i].height = 14 if key else 9
-    row = len(lines) + 1
-    if lh.get("contact_line"):
-        _merge_text(ws, row, 1, ncols, lh["contact_line"], _font(9))
-        row += 1
-    for c in range(1, ncols + 1):
-        ws.cell(row=row, column=c).border = Border(top=MEDIUM)
-    ws.row_dimensions[row].height = 6
+MIN_SHEET_WIDTH = 120  # characters of column width; room for the letterhead picture
 
+
+def _fit_widths(widths, grow_index):
+    """Widen one column (the name) until the sheet is wide enough for the letterhead."""
+    widths = list(widths)
+    short = MIN_SHEET_WIDTH - sum(widths)
+    if short > 0:
+        widths[grow_index] += short
+    return widths
+
+
+FONT_CANDIDATES = {
+    False: ["/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/Library/Fonts/Arial.ttf", "C:/Windows/Fonts/arial.ttf"],
+    True: ["/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+           "/Library/Fonts/Arial Bold.ttf", "C:/Windows/Fonts/arialbd.ttf"],
+}
+
+
+def _load_font(bold, size):
+    from PIL import ImageFont
+
+    for path in FONT_CANDIDATES[bold]:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)
+
+
+def _letterhead_png(lh, width_px):
+    """Draw the letterhead (French left, logo centre, English right) as one
+    picture, so it keeps its layout whatever the table's columns are.
+    Drawn at 3x and shown at width_px for sharp printing."""
+    from PIL import Image, ImageDraw
+
+    scale = 3
+    lines = lh["lines"]
+    size = 11 * scale  # ~8 pt at Excel's 96 dpi
+    line_h = int(size * 1.38)
+    pad = 4 * scale
+    W = width_px * scale
+    H = pad * 2 + line_h * len(lines)
+    img = Image.new("RGB", (W, H), "white")
+    draw = ImageDraw.Draw(img)
+    fonts = {False: _load_font(False, size), True: _load_font(True, size)}
+    block_w = int(W * 0.38)
+
+    def fit(text, bold):
+        font = fonts[bold]
+        s = size
+        while draw.textlength(text, font=font) > block_w - 2 * scale and s > size * 0.7:
+            s -= scale
+            font = _load_font(bold, s)
+        return font
+
+    for i, (fr, en, bold) in enumerate(lines):
+        y = pad + i * line_h
+        for text, centre in ((fr, block_w / 2), (en, W - block_w / 2)):
+            font = fit(text, bold)
+            draw.text((centre - draw.textlength(text, font=font) / 2, y), text, fill="black", font=font)
     try:
-        img = XLImage(lh["logo_path"])
-        h = 80
-        img.width = int(img.width * h / img.height)
-        img.height = h
-        centre_col = (left[1] + right[0]) // 2
-        img.anchor = f"{get_column_letter(centre_col)}1"
-        ws.add_image(img)
+        logo = Image.open(lh["logo_path"]).convert("RGBA")
+        max_h, max_w = H - 2 * pad, W - 2 * block_w - 4 * scale
+        ratio = min(max_h / logo.height, max_w / logo.width)
+        logo = logo.resize((int(logo.width * ratio), int(logo.height * ratio)), Image.LANCZOS)
+        img.paste(logo, ((W - logo.width) // 2, (H - logo.height) // 2), logo)
     except Exception:  # noqa: BLE001 - a broken logo must not block the export
         pass
-    return row + 1, ncols
+    buf = io.BytesIO()
+    img.save(buf, "PNG", dpi=(96 * scale, 96 * scale))
+    buf.seek(0)
+    return buf, W, H, scale
+
+
+def _letterhead(ws, lh, widths):
+    """Set the column widths, place the letterhead picture across the top,
+    and reserve rows under it. Returns the first free row."""
+    for c, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(c)].width = w
+    width_px = int(sum(w * 7 + 5 for w in widths))
+    buf, W, H, scale = _letterhead_png(lh, width_px)
+    img = XLImage(buf)
+    img.width, img.height = W // scale, H // scale
+    img.anchor = "A1"
+    ws.add_image(img)
+    height_pt = img.height * 0.75
+    n_rows = len(lh["lines"])
+    for r in range(1, n_rows + 1):
+        ws.row_dimensions[r].height = height_pt / n_rows
+    row = n_rows + 1
+    if lh.get("contact_line"):
+        _merge_text(ws, row, 1, len(widths), lh["contact_line"], _font(9))
+        row += 1
+    ws.row_dimensions[row].height = 6
+    return row + 1
 
 
 def _title(ws, row, ncols, lh, data, en, fr):
@@ -161,32 +218,38 @@ def build_results(data, lh, generated):
     wb = Workbook()
     ws = wb.active
     ws.title = f"{data['level']['code']} Level Results"
-    show_class = not data["class_name"]
-    headers = [("S/N", ""), ("Candidate No.", "N° Candidat"), ("Matricule / ID", ""), ("Name", "Nom et prénom")]
-    if show_class:
-        headers.append(("Class", "Classe"))
-    fixed = len(headers)
-    headers += [(subject_label(s), "") for s in data["subjects"]]
+    # (header, french, value getter, width, left aligned)
+    cols = [("S/N", "", None, 5, False)]
+    if data["show_candidate"]:
+        cols.append(("Candidate No.", "N° Candidat", lambda st: st["candidate_no"] or "", 13, False))
+    cols += [
+        ("Matricule / ID", "", lambda st: st["matricule"] or "", 14, False),
+        ("Name", "Nom et prénom", lambda st: st["name"], 44, True),
+    ]
+    name_index = len(cols) - 1
+    if not data["class_name"]:
+        cols.append(("Class", "Classe", lambda st: st["class_name"], 16, False))
+    fixed = len(cols)
+    headers = [(c[0], c[1]) for c in cols] + [(subject_label(s), "") for s in data["subjects"]]
     headers.append(("Papers Passed", "Matières réussies"))
     ncols = len(headers)
+    widths = _fit_widths([c[3] for c in cols] + [7] * len(data["subjects"]) + [12], name_index)
 
-    row, lh_cols = _letterhead(ws, lh, ncols)
-    row = _title(ws, row, lh_cols, lh, data, "Result Sheet", "Fiche de résultats")
+    row = _letterhead(ws, lh, widths)
+    row = _title(ws, row, ncols, lh, data, "Result Sheet", "Fiche de résultats")
     header_row = row
     _header_row(ws, row, headers)
     row += 1
 
     for i, st in enumerate(data["students"], start=1):
-        values = [i, st["candidate_no"] or "", st["matricule"] or "", st["name"]]
-        if show_class:
-            values.append(st["class_name"])
+        values = [i] + [c[2](st) for c in cols[1:]]
         values += [st["grades"].get(s["id"]) or "—" for s in data["subjects"]]
         values.append(st["passed_count"] if st["sat"] else "—")
         for c, v in enumerate(values, start=1):
             cell = ws.cell(row=row, column=c, value=v)
             cell.border = BOX
             cell.font = _font(10, bold=(c == ncols))
-            cell.alignment = LEFT if c == 4 else CENTER
+            cell.alignment = LEFT if c - 1 == name_index else CENTER
             if fixed < c < ncols and v in ("—", "ABS", "INC"):
                 cell.font = _font(10, color="555555")
             if i % 2 == 0:
@@ -202,13 +265,10 @@ def build_results(data, lh, generated):
     _merge_text(ws, row, 1, ncols, legend, _font(8, italic=True), Alignment(horizontal="left", vertical="top", wrap_text=True), height=28)
     row += 2
 
-    row = _summary(ws, row, data, max(6, min(ncols, 9)))
-    _signatures(ws, row, lh, lh_cols)
+    row = _summary(ws, row, data, max(name_index + 2, min(ncols, 6)))
+    _signatures(ws, row, lh, ncols)
 
-    widths = [5, 13, 14, 32] + ([16] if show_class else []) + [6.5] * len(data["subjects"]) + [11]
-    for c in range(1, lh_cols + 1):
-        ws.column_dimensions[get_column_letter(c)].width = widths[c - 1] if c <= len(widths) else 8
-    ws.freeze_panes = ws.cell(row=header_row + 1, column=5)
+    ws.freeze_panes = ws.cell(row=header_row + 1, column=name_index + 2)
     _page_setup(ws, header_row, generated, f"Pre-Mock {data['level']['code']} Level Result Sheet")
     return _to_bytes(wb)
 
@@ -223,9 +283,10 @@ def build_statistics(data, lh, generated):
         ("Pass Rate (%)", "Taux de réussite"), ("Highest Grade", "Meilleure mention"), ("Lowest Grade", "Plus basse mention"),
     ] + [(g, "") for g in order] + [("ABS", "")]
     ncols = len(headers)
+    widths = _fit_widths([5, 34, 9, 9, 9, 13, 13, 13] + [6] * len(order) + [7], 1)
 
-    row, lh_cols = _letterhead(ws, lh, ncols)
-    row = _title(ws, row, lh_cols, lh, data, "Subject Statistics", "Statistiques par matière")
+    row = _letterhead(ws, lh, widths)
+    row = _title(ws, row, ncols, lh, data, "Subject Statistics", "Statistiques par matière")
     header_row = row
     _header_row(ws, row, headers)
     row += 1
@@ -262,12 +323,9 @@ def build_statistics(data, lh, generated):
     passes = ", ".join(g["grade"] for g in data["scale"] if g["is_pass"])
     _merge_text(ws, row, 1, ncols, f"Grade order: {' > '.join(order)}.   Pass grades: {passes}.", _font(8, italic=True), LEFT)
     row += 2
-    row = _summary(ws, row, data, min(ncols, 9))
-    _signatures(ws, row, lh, lh_cols)
+    row = _summary(ws, row, data, min(ncols, 6))
+    _signatures(ws, row, lh, ncols)
 
-    widths = [5, 34, 8, 9, 9, 12, 12, 12] + [6] * len(order) + [7]
-    for c in range(1, lh_cols + 1):
-        ws.column_dimensions[get_column_letter(c)].width = widths[c - 1] if c <= len(widths) else 8
     ws.freeze_panes = ws.cell(row=header_row + 1, column=3)
     _page_setup(ws, header_row, generated, f"Pre-Mock {data['level']['code']} Level Subject Statistics")
     return _to_bytes(wb)

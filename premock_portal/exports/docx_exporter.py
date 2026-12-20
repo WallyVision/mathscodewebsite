@@ -72,18 +72,6 @@ def _no_split(row):
     tr_pr.append(OxmlElement("w:cantSplit"))
 
 
-def _bottom_rule(paragraph):
-    p_pr = paragraph._p.get_or_add_pPr()
-    borders = OxmlElement("w:pBdr")
-    bottom = OxmlElement("w:bottom")
-    bottom.set(qn("w:val"), "thinThickSmallGap")
-    bottom.set(qn("w:sz"), "18")
-    bottom.set(qn("w:space"), "1")
-    bottom.set(qn("w:color"), "000000")
-    borders.append(bottom)
-    p_pr.append(borders)
-
-
 def _table_borders(table, size=4, outer=None):
     tbl_pr = table._tbl.tblPr
     borders = OxmlElement("w:tblBorders")
@@ -147,27 +135,28 @@ def _new_document(lh, generated, footer_label):
     _no_borders(table)
     widths = [int(usable * 0.4), int(usable * 0.2), int(usable * 0.4)]
     _set_widths(table, widths)
-    for idx, suffix in ((0, "en"), (2, "fr")):
+    # French left, English right, as on the school's own documents.
+    for idx, pick in ((0, 0), (2, 1)):
         cell = table.rows[0].cells[idx]
+        cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
         cell.text = ""
         cell.paragraphs[0]._p.getparent().remove(cell.paragraphs[0]._p)
-        _para(cell, lh[f"republic_{suffix}"], 9, bold=True)
-        _para(cell, lh[f"motto_{suffix}"], 8, italic=True)
-        _para(cell, "********", 7)
-        _para(cell, lh[f"ministry_{suffix}"], 8.5, bold=True)
-        _para(cell, "********", 7)
-        _para(cell, lh[f"school_name_{suffix}"], 11, bold=True)
-        _para(cell, lh[f"address_{suffix}"], 8.5)
+        for line in lh["lines"]:
+            p = _para(cell, "", 8)
+            run = p.add_run(line[pick])
+            _set_font(run, 8, bold=line[2])
+            run.font.name = "Arial"
+            run._element.rPr.rFonts.set(qn("w:eastAsia"), "Arial")
     logo_cell = table.rows[0].cells[1]
     logo_cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
     p = logo_cell.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     try:
-        p.add_run().add_picture(lh["logo_path"], height=Cm(2.4))
+        p.add_run().add_picture(lh["logo_path"], height=Cm(2.5))
     except Exception:  # noqa: BLE001 - a broken logo must not block the export
         pass
-    rule = _para(header, lh.get("contact_line", ""), 8)
-    _bottom_rule(rule)
+    if lh.get("contact_line"):
+        _para(header, lh["contact_line"], 8)
 
     # Footer: label | generated | Page X of Y
     footer = section.footer
@@ -293,28 +282,37 @@ def build_results(data, lh, generated):
     if not data["students"]:
         _para(doc, "No students registered for this level yet.", 10, italic=True)
     else:
-        headers = ["S/N", "Candidate No.\nN° Candidat", "Matricule / ID", "Name\nNom et prénom"]
+        # (header, value getter, width in mm)
+        cols = [("S/N", None, 9)]
+        if data["show_candidate"]:
+            cols.append(("Candidate No.\nN° Candidat", lambda st: st["candidate_no"] or "", 19))
+        cols += [
+            ("Matricule / ID", lambda st: st["matricule"] or "", 22),
+            ("Name\nNom et prénom", lambda st: st["name"], 60),
+        ]
+        name_index = len(cols) - 1
         if show_class:
-            headers.append("Class\nClasse")
-        headers += [subject_label(s) for s in data["subjects"]]
-        headers.append("Papers Passed\nMatières réussies")
+            cols.append(("Class\nClasse", lambda st: st["class_name"], 19))
+        headers = [c[0] for c in cols] + [subject_label(s) for s in data["subjects"]] + ["Papers Passed\nMatières réussies"]
         rows = []
         for i, st in enumerate(data["students"], start=1):
-            values = [i, st["candidate_no"] or "", st["matricule"] or "", st["name"]]
-            if show_class:
-                values.append(st["class_name"])
+            values = [i] + [c[1](st) for c in cols[1:]]
             values += [st["grades"].get(s["id"]) or "—" for s in data["subjects"]]
             values.append(st["passed_count"] if st["sat"] else "—")
             rows.append(values)
 
-        fixed = [Mm(9), Mm(19), Mm(22), Mm(46)] + ([Mm(19)] if show_class else [])
+        fixed = [Mm(c[2]) for c in cols]
         last = Mm(20)
+        n = len(data["subjects"])
         remaining = usable - sum(fixed) - last
-        n = max(len(data["subjects"]), 1)
-        subj_w = max(int(remaining / n), int(Mm(9)))
-        widths = fixed + [subj_w] * len(data["subjects"]) + [last]
-        font = 8.5 if len(data["subjects"]) <= 12 else 7.5
-        _data_table(doc, headers, rows, widths, left_cols=(3,), bold_cols=(len(headers) - 1,), dim_values=("—", "ABS", "INC"), font=font)
+        # Subject columns share what is left, but never grow past 15 mm;
+        # any spare width goes to the Name column.
+        subj_w = min(int(remaining / max(n, 1)), int(Mm(15)))
+        subj_w = max(subj_w, int(Mm(9)))
+        fixed[name_index] += max(remaining - subj_w * n, 0)
+        widths = fixed + [subj_w] * n + [last]
+        font = 8.5 if n <= 12 else 7.5
+        _data_table(doc, headers, rows, widths, left_cols=(name_index,), bold_cols=(len(headers) - 1,), dim_values=("—", "ABS", "INC"), font=font)
 
         codes = "; ".join(f"{s['code']} = {s['name']}" for s in data["subjects"] if s["code"])
         passes = ", ".join(g["grade"] for g in data["scale"] if g["is_pass"])

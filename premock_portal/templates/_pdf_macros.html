@@ -16,7 +16,7 @@
   <thead>
     <tr>
       <th>S/N</th>
-      <th>Candidate No.<span class="fr">N° Candidat</span></th>
+      {% if data.show_candidate %}<th>Candidate No.<span class="fr">N° Candidat</span></th>{% endif %}
       <th>Matricule / ID</th>
       <th>Name<span class="fr">Nom et prénom</span></th>
       {% if not data.class_name %}<th>Class<span class="fr">Classe</span></th>{% endif %}
@@ -28,7 +28,7 @@
   {% for st in data.students %}
     <tr>
       <td>{{ loop.index }}</td>
-      <td>{{ st.candidate_no or '' }}</td>
+      {% if data.show_candidate %}<td>{{ st.candidate_no or '' }}</td>{% endif %}
       <td>{{ st.matricule or '' }}</td>
       <td class="name">{{ st.name }}</td>
       {% if not data.class_name %}<td>{{ st.class_name }}</td>{% endif %}

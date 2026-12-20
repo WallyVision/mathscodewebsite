@@ -15,12 +15,12 @@
 {% if kind == 'results' %}
 <div class="scroll">
 <table class="grid results">
-  <thead><tr><th>#</th><th>Candidate No.</th><th>Matricule</th><th>Name</th>{% if not data.class_name %}<th>Class</th>{% endif %}
+  <thead><tr><th>#</th>{% if data.show_candidate %}<th>Candidate No.</th>{% endif %}<th>Matricule</th><th>Name</th>{% if not data.class_name %}<th>Class</th>{% endif %}
   {% for s in data.subjects %}<th title="{{ s.name }}">{{ subject_label(s) }}</th>{% endfor %}<th>Papers passed</th></tr></thead>
   <tbody>
   {% for st in data.students %}
     <tr class="{{ '' if st.sat else 'muted' }}">
-      <td>{{ loop.index }}</td><td>{{ st.candidate_no or '' }}</td><td>{{ st.matricule or '' }}</td><td class="left">{{ st.name }}</td>
+      <td>{{ loop.index }}</td>{% if data.show_candidate %}<td>{{ st.candidate_no or '' }}</td>{% endif %}<td>{{ st.matricule or '' }}</td><td class="left">{{ st.name }}</td>
       {% if not data.class_name %}<td>{{ st.class_name }}</td>{% endif %}
       {% for s in data.subjects %}{% set gr = st.grades.get(s.id, '') %}
         <td class="{{ 'pass' if gr in data.passing_grades else ('fail' if gr and gr not in ('ABS','INC') else 'dim') }}">{{ gr or '—' }}</td>

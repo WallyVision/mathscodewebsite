@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS students (
     candidate_no TEXT,
     matricule    TEXT,
     name         TEXT NOT NULL,
+    sex          TEXT,
     class_id     INTEGER NOT NULL REFERENCES classes (id) ON DELETE CASCADE
 );
 
@@ -104,17 +105,24 @@ DEFAULT_GRADE_SCALES = {
 }
 
 DEFAULT_SETTINGS = {
+    # Letterhead, laid out as on the school's own documents:
+    # French on the left, logo in the middle, English on the right.
+    "republic_fr": "REPUBLIQUE DU CAMEROUN",
+    "motto_fr": "Paix-Travail-Patrie",
+    "ministry_fr": "MINISTERE DES ENSEIGNEMENTS SECONDAIRES",
+    "school_name_fr": "LYCEE BILINGUE DE NYOM II",
+    "school_motto_fr": "DISCIPLINE-TRAVAIL-SUCCES",
+    "registration_fr": "MATRICULE 5LC1GSFD100673113",
+    "address_fr": "BP 5433, NYOM II, YAOUNDE",
     "republic_en": "REPUBLIC OF CAMEROON",
-    "motto_en": "Peace - Work - Fatherland",
+    "motto_en": "Peace-Work-Fatherland",
     "ministry_en": "MINISTRY OF SECONDARY EDUCATION",
-    "school_name_en": "YOUR SCHOOL NAME",
-    "address_en": "P.O. Box 000, Town",
-    "republic_fr": "RÉPUBLIQUE DU CAMEROUN",
-    "motto_fr": "Paix - Travail - Patrie",
-    "ministry_fr": "MINISTÈRE DES ENSEIGNEMENTS SECONDAIRES",
-    "school_name_fr": "NOM DE VOTRE ÉTABLISSEMENT",
-    "address_fr": "B.P. 000, Ville",
-    "contact_line": "Tel: +237 000 000 000  |  Email: school@example.com",
+    "school_name_en": "G.B.H SCHOOL NYOM II",
+    "school_motto_en": "DISCIPLINE-WORK-SUCCES",
+    "registration_en": "REGISTER 5LC1GSFD100673113",
+    "address_en": "PO Box 5433, NYOM II, YAOUNDE",
+    "phone": "",
+    "contact_line": "",
     "academic_year": "2026/2027",
     "exam_title_en": "PRE-MOCK EXAMINATION",
     "exam_title_fr": "EXAMEN PRÉ-MOCK",
@@ -123,6 +131,40 @@ DEFAULT_SETTINGS = {
     "sig_vp": "Vice Principal",
     "sig_principal": "Principal",
 }
+
+
+# Placeholder letterhead values from the first release. A database still
+# holding one gets the school's real value on the next start.
+OLD_PLACEHOLDERS = {
+    "republic_fr": "RÉPUBLIQUE DU CAMEROUN",
+    "motto_en": "Peace - Work - Fatherland",
+    "motto_fr": "Paix - Travail - Patrie",
+    "ministry_fr": "MINISTÈRE DES ENSEIGNEMENTS SECONDAIRES",
+    "school_name_en": "YOUR SCHOOL NAME",
+    "school_name_fr": "NOM DE VOTRE ÉTABLISSEMENT",
+    "address_en": "P.O. Box 000, Town",
+    "address_fr": "B.P. 000, Ville",
+    "contact_line": "Tel: +237 000 000 000  |  Email: school@example.com",
+}
+
+
+def letterhead_lines(values):
+    """The letterhead's lines as (french, english, bold) tuples, shared by
+    the PDF, Word and Excel exports so all three match."""
+    v = values
+    phone = v.get("phone") or "-"
+    year = v.get("academic_year", "")
+    lines = [
+        (v.get("republic_fr"), v.get("republic_en"), True),
+        (v.get("motto_fr"), v.get("motto_en"), False),
+        (v.get("ministry_fr"), v.get("ministry_en"), True),
+        (v.get("school_name_fr"), v.get("school_name_en"), True),
+        (v.get("school_motto_fr"), v.get("school_motto_en"), False),
+        (v.get("registration_fr"), v.get("registration_en"), False),
+        (v.get("address_fr"), v.get("address_en"), False),
+        (f"Année scolaire: {year} · Tél. {phone}", f"School year: {year} · Tel. {phone}", False),
+    ]
+    return [(fr or "", en or "", bold) for fr, en, bold in lines if fr or en]
 
 
 def get_db():
@@ -188,6 +230,10 @@ def init_db(app):
     try:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
+        # Columns added after the first release.
+        student_cols = {r[1] for r in conn.execute("PRAGMA table_info(students)")}
+        if "sex" not in student_cols:
+            conn.execute("ALTER TABLE students ADD COLUMN sex TEXT")
         for level, scale in DEFAULT_GRADE_SCALES.items():
             has_any = conn.execute("SELECT 1 FROM grade_scale WHERE level = ?", (level,)).fetchone()
             if not has_any:
@@ -197,6 +243,10 @@ def init_db(app):
                 )
         conn.executemany(
             "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", list(DEFAULT_SETTINGS.items())
+        )
+        conn.executemany(
+            "UPDATE settings SET value = ? WHERE key = ? AND value = ?",
+            [(DEFAULT_SETTINGS[k], k, old) for k, old in OLD_PLACEHOLDERS.items()],
         )
         if not conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             conn.execute(

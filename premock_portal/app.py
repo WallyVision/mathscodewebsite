@@ -36,6 +36,7 @@ from database import (
     get_db,
     get_settings,
     init_db,
+    letterhead_lines,
     query,
     set_setting,
     DEFAULT_SETTINGS,
@@ -148,6 +149,7 @@ def logo_path():
 def letterhead():
     data = get_settings()
     data["logo_path"] = logo_path()
+    data["lines"] = letterhead_lines(data)
     return data
 
 
@@ -619,8 +621,9 @@ def admin_students(class_id):
                 flash("The student's name is required.", "error")
             else:
                 execute(
-                    "INSERT INTO students (candidate_no, matricule, name, class_id) VALUES (?, ?, ?, ?)",
-                    (request.form.get("candidate_no", "").strip() or None, request.form.get("matricule", "").strip() or None, name, class_id),
+                    "INSERT INTO students (candidate_no, matricule, name, sex, class_id) VALUES (?, ?, ?, ?, ?)",
+                    (request.form.get("candidate_no", "").strip() or None, request.form.get("matricule", "").strip() or None,
+                     name, _sex(request.form.get("sex")), class_id),
                 )
                 flash(f"{name} added.", "success")
         elif action == "update":
@@ -628,8 +631,9 @@ def admin_students(class_id):
             name = request.form.get("name", "").strip()
             if name:
                 execute(
-                    "UPDATE students SET candidate_no = ?, matricule = ?, name = ? WHERE id = ? AND class_id = ?",
-                    (request.form.get("candidate_no", "").strip() or None, request.form.get("matricule", "").strip() or None, name, sid, class_id),
+                    "UPDATE students SET candidate_no = ?, matricule = ?, name = ?, sex = ? WHERE id = ? AND class_id = ?",
+                    (request.form.get("candidate_no", "").strip() or None, request.form.get("matricule", "").strip() or None,
+                     name, _sex(request.form.get("sex")), sid, class_id),
                 )
                 flash("Student updated.", "success")
         elif action == "delete":
@@ -641,31 +645,73 @@ def admin_students(class_id):
             upload = request.files.get("csv_file")
             if upload and upload.filename:
                 text = upload.read().decode("utf-8-sig", errors="replace")
-            added = 0
-            conn = get_db()
-            for row in csv.reader(io.StringIO(text)):
-                cells = [c.strip() for c in row]
-                if not any(cells):
-                    continue
-                if len(cells) == 1:
-                    cand, mat, name = None, None, cells[0]
-                elif len(cells) == 2:
-                    cand, mat, name = cells[0], None, cells[1]
-                else:
-                    cand, mat, name = cells[0], cells[1], cells[2]
-                if not name or name.lower() in ("name", "student name", "nom"):
-                    continue
-                conn.execute(
-                    "INSERT INTO students (candidate_no, matricule, name, class_id) VALUES (?, ?, ?, ?)",
-                    (cand or None, mat or None, name, class_id),
-                )
-                added += 1
-            conn.commit()
+            added, skipped = _import_students(text, class_id)
+            if skipped:
+                flash(f"{skipped} line(s) skipped: the student is already in this class.", "info")
             audit(g.user["id"], "import_students", f"class {class_id}: {added}")
             flash(f"{added} student(s) imported.", "success" if added else "error")
         return redirect(url_for("admin_students", class_id=class_id))
     students = query("SELECT * FROM students WHERE class_id = ? ORDER BY candidate_no, name", (class_id,))
     return render_template("admin_students.html", klass=klass, students=students)
+
+
+def _sex(value):
+    value = (value or "").strip().upper()[:1]
+    return value if value in ("M", "F") else None
+
+
+HEADER_ALIASES = {
+    "candidate_no": ("candidate no", "candidate no.", "candidate number", "candidate", "n° candidat", "no candidat"),
+    "matricule": ("matricule", "matricule / id", "unique id", "id", "student id", "register"),
+    "name": ("name", "full name", "student name", "nom", "nom et prénom", "noms et prénoms"),
+    "sex": ("sex", "sexe", "gender"),
+}
+
+
+def _import_students(text, class_id):
+    """Add students from CSV text. With a header row, columns are found by
+    name (e.g. "Unique ID, Full name, Sex"); without one they are read as
+    Candidate No, Matricule, Name[, Sex]. A student whose matricule (or, with
+    no matricule, name) is already in the class is skipped, so the same file
+    can be imported twice safely."""
+    rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
+    if not rows:
+        return 0, 0
+    cols = None
+    first = [c.lower() for c in rows[0]]
+    found = {key: first.index(alias) for key, aliases in HEADER_ALIASES.items() for alias in aliases if alias in first}
+    if "name" in found:
+        cols, rows = found, rows[1:]
+    conn = get_db()
+    existing = conn.execute("SELECT matricule, name FROM students WHERE class_id = ?", (class_id,)).fetchall()
+    known_ids = {r["matricule"] for r in existing if r["matricule"]}
+    known_names = {r["name"].upper() for r in existing}
+    added = skipped = 0
+    for cells in rows:
+        if cols:
+            get = lambda key: cells[cols[key]] if key in cols and cols[key] < len(cells) else ""  # noqa: E731
+            cand, mat, name, sex = get("candidate_no"), get("matricule"), get("name"), get("sex")
+        elif len(cells) == 1:
+            cand, mat, name, sex = "", "", cells[0], ""
+        elif len(cells) == 2:
+            cand, mat, name, sex = cells[0], "", cells[1], ""
+        else:
+            cand, mat, name = cells[0], cells[1], cells[2]
+            sex = cells[3] if len(cells) > 3 else ""
+        if not name:
+            continue
+        if (mat and mat in known_ids) or (not mat and name.upper() in known_names):
+            skipped += 1
+            continue
+        conn.execute(
+            "INSERT INTO students (candidate_no, matricule, name, sex, class_id) VALUES (?, ?, ?, ?, ?)",
+            (cand or None, mat or None, name, _sex(sex), class_id),
+        )
+        known_ids.add(mat)
+        known_names.add(name.upper())
+        added += 1
+    conn.commit()
+    return added, skipped
 
 
 # --------------------------------------------------------------------------
@@ -847,14 +893,17 @@ def admin_grading():
 
 
 SETTING_FIELDS = [
-    ("republic_en", "Republic (English)"), ("republic_fr", "Republic (French)"),
-    ("motto_en", "Motto (English)"), ("motto_fr", "Motto (French)"),
-    ("ministry_en", "Ministry (English)"), ("ministry_fr", "Ministry (French)"),
-    ("school_name_en", "School name (English)"), ("school_name_fr", "School name (French)"),
-    ("address_en", "Address (English)"), ("address_fr", "Address (French)"),
-    ("contact_line", "Contact line (under the letterhead)"), ("academic_year", "Academic year"),
-    ("exam_title_en", "Exam title (English)"), ("exam_title_fr", "Exam title (French)"),
-    ("sig_hod", "Signature 1 label"), ("sig_vp", "Signature 2 label"), ("sig_principal", "Signature 3 label"),
+    ("republic_fr", "Republic (French, left)"), ("republic_en", "Republic (English, right)"),
+    ("motto_fr", "National motto (French)"), ("motto_en", "National motto (English)"),
+    ("ministry_fr", "Ministry (French)"), ("ministry_en", "Ministry (English)"),
+    ("school_name_fr", "School name (French)"), ("school_name_en", "School name (English)"),
+    ("school_motto_fr", "School motto (French)"), ("school_motto_en", "School motto (English)"),
+    ("registration_fr", "Registration line (French)"), ("registration_en", "Registration line (English)"),
+    ("address_fr", "Address (French)"), ("address_en", "Address (English)"),
+    ("academic_year", "Academic year"), ("phone", "Telephone (shown as \"-\" when empty)"),
+    ("contact_line", "Extra line under the letterhead (optional)"), ("exam_title_en", "Exam title (English)"),
+    ("exam_title_fr", "Exam title (French)"), ("sig_hod", "Signature 1 label"),
+    ("sig_vp", "Signature 2 label"), ("sig_principal", "Signature 3 label"),
 ]
 
 

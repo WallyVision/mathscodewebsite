@@ -186,6 +186,8 @@ def compile_results(level, class_id=None):
         "threshold": threshold,
         "subjects": shown,
         "students": students,
+        # Leave the Candidate No. column off the sheets until numbers exist.
+        "show_candidate": any(st["candidate_no"] for st in students),
         "stats": subject_stats,
         "summary": {
             "registered": len(students),

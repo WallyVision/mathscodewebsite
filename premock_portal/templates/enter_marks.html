@@ -32,7 +32,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <table class="grid marks">
     <thead>
-      <tr><th>#</th><th>Candidate No.</th><th>Name</th>
+      <tr><th>#</th><th>Unique ID / Cand. No.</th><th>Name</th><th>Sex</th>
       {% for p in papers %}<th>{{ p|upper }}<br><small>/ {{ subject[p ~ '_max']|round(1)|string|replace('.0','') }}</small></th>{% endfor %}
       <th>ABS</th><th>Score %</th><th>Grade</th></tr>
     </thead>
@@ -41,8 +41,9 @@
       {% set sid = r.student.id %}
       <tr class="{{ 'row-error' if r.errors }}" data-sid="{{ sid }}">
         <td>{{ loop.index }}</td>
-        <td>{{ r.student.candidate_no or '' }}</td>
+        <td>{{ r.student.candidate_no or r.student.matricule or '' }}</td>
         <td class="left">{{ r.student.name }}{% for e in r.errors %}<div class="err">{{ e }}</div>{% endfor %}</td>
+        <td>{{ r.student.sex or '' }}</td>
         {% for p in papers %}
         <td><input class="mark" name="{{ p }}_{{ sid }}" value="{{ r['values'][p] }}" inputmode="decimal" data-paper="{{ p }}" data-max="{{ subject[p ~ '_max'] }}" {{ 'disabled' if not can_edit }} autocomplete="off"></td>
         {% endfor %}

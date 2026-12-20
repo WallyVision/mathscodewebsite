@@ -1,26 +1,15 @@
-{# Bilingual school letterhead: English left, logo centre, French right. Expects `lh`. #}
+{# School letterhead as on the school's own documents: French left, logo
+   centre, English right. Lines come from database.letterhead_lines. #}
 <table class="lh">
   <tr>
-    <td class="lh-side lh-en">
-      <div class="lh-rep">{{ lh.republic_en }}</div>
-      <div class="lh-motto">{{ lh.motto_en }}</div>
-      <div class="lh-dash">********</div>
-      <div class="lh-min">{{ lh.ministry_en }}</div>
-      <div class="lh-dash">********</div>
-      <div class="lh-school">{{ lh.school_name_en }}</div>
-      <div class="lh-addr">{{ lh.address_en }}</div>
+    <td class="lh-side">
+      {% for fr, en, bold in lh.lines %}<div class="{{ 'b' if bold }}">{{ fr }}</div>{% endfor %}
     </td>
     <td class="lh-logo"><img src="{{ lh.logo_url }}" alt=""></td>
-    <td class="lh-side lh-fr">
-      <div class="lh-rep">{{ lh.republic_fr }}</div>
-      <div class="lh-motto">{{ lh.motto_fr }}</div>
-      <div class="lh-dash">********</div>
-      <div class="lh-min">{{ lh.ministry_fr }}</div>
-      <div class="lh-dash">********</div>
-      <div class="lh-school">{{ lh.school_name_fr }}</div>
-      <div class="lh-addr">{{ lh.address_fr }}</div>
+    <td class="lh-side">
+      {% for fr, en, bold in lh.lines %}<div class="{{ 'b' if bold }}">{{ en }}</div>{% endfor %}
     </td>
   </tr>
 </table>
 {% if lh.contact_line %}<div class="lh-contact">{{ lh.contact_line }}</div>{% endif %}
-<hr class="lh-rule">
+<div class="lh-gap"></div>

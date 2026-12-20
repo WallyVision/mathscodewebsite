@@ -10,28 +10,29 @@
     <label>Candidate No. <input name="candidate_no"></label>
     <label>Matricule / ID <input name="matricule"></label>
     <label>Full name <input name="name" required></label>
+    <label>Sex <select name="sex"><option value=""></option><option>M</option><option>F</option></select></label>
     <button class="btn primary">Add</button>
   </form>
   <form method="post" class="card" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="import">
     <h3>Import a list</h3>
-    <p class="muted">One student per line: <code>Candidate No, Matricule, Name</code>. Two columns are read as Candidate No and Name; one column as Name. A header row is skipped.</p>
+    <p class="muted">Paste or upload a CSV. With a header row, columns are found by name, e.g. <code>Unique ID, Full name, Sex</code> (Unique ID goes into Matricule). Without one, lines are read as <code>Candidate No, Matricule, Name, Sex</code>. Students already in the class are skipped, so importing the same list twice is safe.</p>
     <textarea name="csv_text" rows="6" placeholder="10001, MAT0001, TABE Ngozi&#10;10002, MAT0002, NKENG Brenda"></textarea>
     <label>…or upload a CSV file <input type="file" name="csv_file" accept=".csv,text/csv"></label>
     <button class="btn primary">Import</button>
   </form>
 </div>
 <table class="grid">
-  <thead><tr><th>#</th><th>Candidate No.</th><th>Matricule</th><th>Name</th><th></th></tr></thead>
+  <thead><tr><th>#</th><th>Candidate No. · Matricule / Unique ID · Name · Sex</th><th></th></tr></thead>
   <tbody>
   {% for s in students %}
   <tr>
     <td>{{ loop.index }}</td>
-    <td colspan="3"><form method="post" class="inline-edit"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="update"><input type="hidden" name="student_id" value="{{ s.id }}">
-      <input name="candidate_no" value="{{ s.candidate_no or '' }}" class="short"><input name="matricule" value="{{ s.matricule or '' }}" class="short"><input name="name" value="{{ s.name }}" required><button class="btn small">Save</button></form></td>
+    <td><form method="post" class="inline-edit"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="update"><input type="hidden" name="student_id" value="{{ s.id }}">
+      <input name="candidate_no" value="{{ s.candidate_no or '' }}" class="short"><input name="matricule" value="{{ s.matricule or '' }}" class="short"><input name="name" value="{{ s.name }}" required><select name="sex"><option value=""></option>{% for x in ('M', 'F') %}<option {{ 'selected' if s.sex == x }}>{{ x }}</option>{% endfor %}</select><button class="btn small">Save</button></form></td>
     <td><form method="post" class="inline" onsubmit="return confirm('Remove {{ s.name }} and their marks?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="student_id" value="{{ s.id }}"><button class="btn small danger">Remove</button></form></td>
   </tr>
-  {% else %}<tr><td colspan="5">No students yet.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="3">No students yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 {% endblock %}

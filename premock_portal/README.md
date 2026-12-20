@@ -29,7 +29,9 @@ in **PDF**, **Word (.docx)** and **Excel (.xlsx)**. O Level and A Level are alwa
   | Result sheet (grades only) | `/export/o-level/results.{pdf,docx,xlsx}` | `/export/a-level/results.{pdf,docx,xlsx}` |
   | Subject statistics | `/export/o-level/statistics.{pdf,docx,xlsx}` | `/export/a-level/statistics.{pdf,docx,xlsx}` |
 
-  - **Result sheet:** bilingual letterhead (English left, logo in the middle, French right, double rule),
+  - **Result sheet:** the school's bilingual letterhead, as on its own documents (French left, crest in the
+    middle, English right: republic, motto, ministry, school name, school motto, registration number,
+    address, school year and telephone),
     Candidate No., Matricule/ID, Name, a **letter grade** per subject (raw P1/P2/P3 marks are never printed),
     **Papers Passed**, a summary box (total who sat; number and % who passed 4 subjects and above),
     and signature blocks (HOD / Exam Board, Vice Principal, Principal).
@@ -38,9 +40,14 @@ in **PDF**, **Word (.docx)** and **Excel (.xlsx)**. O Level and A Level are alwa
   - PDF: A4 landscape, table headers repeat on every page, "Page X of Y" footer.
     Word: the letterhead sits in the page header, so it repeats on each page; the table header row repeats too.
     Excel: logo embedded, print titles repeat, fit to page width, landscape.
-- **Letterhead page:** edit the English and French lines, academic year, exam title and signature labels; upload a logo.
+- **Letterhead page:** edit the French and English lines, academic year, telephone, exam title and signature labels; upload a logo.
+  The defaults are set for Lycée Bilingue de Nyom II / G.B.H School Nyom II, with its crest in `static/logo.png`.
+  In Excel the letterhead is drawn as one picture so it keeps its layout whatever the number of columns.
 - **Activity log** of logins, saves, locks, exports and settings changes.
-- Import a class list by pasting or uploading CSV (`Candidate No, Matricule, Name`).
+- Import a class list by pasting or uploading CSV. With a header row the columns are found by name
+  (e.g. `Unique ID, Full name, Sex`, the layout of the school's grade sheets); without one, lines are read as
+  `Candidate No, Matricule, Name, Sex`. Students already in the class are skipped, so re-importing is safe.
+  The Candidate No. column is left off the sheets until at least one student has a candidate number.
 
 ## How scores are worked out
 
@@ -102,7 +109,8 @@ and the schema and defaults are created on start-up when missing. `/healthz` ret
 1. **Letterhead:** school names in English and French, address, academic year, logo.
 2. **Subjects:** add O Level and A Level subjects with short codes (the codes head the result-sheet columns)
    and each paper's maximum mark and weight.
-3. **Classes**, then each class's **students** (paste or upload a CSV).
+3. **Classes**, then each class's **students** (paste or upload a CSV). Class lists hold students' personal
+   data: import them through the app rather than committing them to this repository, which is public.
 4. **Users:** create teacher accounts.
 5. **Assignments:** give each class/subject pair to its teacher.
 6. **Grading:** check the scales and the "passed N subjects" threshold.
