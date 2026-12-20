@@ -1,0 +1,13 @@
+{% extends "pdf_base.html" %}
+{# A Level Subject Statistics Sheet. #}
+{% from "_pdf_macros.html" import title_block, stats_table, summary_box, signatures %}
+{% block doc_title %}Pre-Mock A Level Subject Statistics{% endblock %}
+{% block footer_label %}Pre-Mock A Level Subject Statistics{% endblock %}
+{% block body %}
+{{ title_block(lh, data, "Subject Statistics", "Statistiques par matière") }}
+{{ stats_table(data) }}
+<div class="bottom">
+  {{ summary_box(data) }}
+  {{ signatures(lh) }}
+</div>
+{% endblock %}

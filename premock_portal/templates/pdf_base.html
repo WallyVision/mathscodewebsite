@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{% block doc_title %}{% endblock %}</title>
+<style>
+  @page {
+    size: A4 {% block orientation %}landscape{% endblock %};
+    margin: 11mm 10mm 14mm 10mm;
+    @bottom-left { content: "{{ lh.school_name_en|replace('"', "'") }} · {% block footer_label %}{% endblock %}"; font-size: 7.5pt; color: #555; }
+    @bottom-center { content: "Generated {{ generated }}"; font-size: 7.5pt; color: #555; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 7.5pt; color: #555; }
+  }
+  body { font-family: "Times New Roman", "Liberation Serif", "DejaVu Serif", serif; font-size: 9.5pt; color: #000; margin: 0; }
+  .lh { width: 100%; border-collapse: collapse; }
+  .lh td { vertical-align: top; padding: 0; }
+  .lh-side { width: 40%; text-align: center; font-size: 8.5pt; line-height: 1.25; }
+  .lh-rep, .lh-min { font-weight: bold; }
+  .lh-motto { font-style: italic; }
+  .lh-dash { letter-spacing: 1px; font-size: 7pt; }
+  .lh-school { font-weight: bold; font-size: 11pt; margin-top: 1px; }
+  .lh-logo { width: 20%; text-align: center; vertical-align: middle !important; }
+  .lh-logo img { height: 25mm; max-width: 40mm; object-fit: contain; }
+  .lh-contact { text-align: center; font-size: 8pt; margin-top: 2px; }
+  .lh-rule { border: 0; border-top: 2px solid #000; border-bottom: 0.6pt solid #000; height: 2px; margin: 4px 0 6px; }
+  .title { text-align: center; margin: 2px 0 6px; }
+  .title .en { font-weight: bold; font-size: 12.5pt; text-transform: uppercase; }
+  .title .fr { font-style: italic; font-size: 10.5pt; }
+  .title .meta { font-size: 9.5pt; margin-top: 2px; }
+  table.data { width: 100%; border-collapse: collapse; }
+  table.data thead { display: table-header-group; }
+  table.data tr { page-break-inside: avoid; }
+  table.data th, table.data td { border: 0.6pt solid #000; padding: 2.2px 3px; text-align: center; }
+  table.data th { background: #e6e6e6; font-size: 8.5pt; }
+  table.data th .fr { display: block; font-weight: normal; font-style: italic; font-size: 7.5pt; }
+  table.data td.name { text-align: left; white-space: nowrap; }
+  table.data td.dim { color: #666; }
+  table.data td.strong { font-weight: bold; }
+  table.data tr:nth-child(even) td { background: #f7f7f7; }
+  .legend { font-size: 7.5pt; margin-top: 4px; }
+  .bottom { margin-top: 8px; page-break-inside: avoid; }
+  .summary { border: 1.2pt solid #000; padding: 5px 8px; width: 62%; }
+  .summary table { border-collapse: collapse; width: 100%; }
+  .summary td { padding: 2px 4px; font-size: 9.5pt; }
+  .summary td.v { text-align: right; font-weight: bold; white-space: nowrap; }
+  .summary .fr { font-style: italic; color: #333; font-size: 8.5pt; }
+  .summary h4 { margin: 0 0 3px; font-size: 10pt; }
+  .sigs { width: 100%; margin-top: 18px; border-collapse: collapse; }
+  .sigs td { width: 33.3%; text-align: center; vertical-align: bottom; padding: 0 12px; font-size: 9.5pt; }
+  .sigs .line { border-top: 0.8pt solid #000; padding-top: 3px; margin-top: 34px; }
+  .sigs .fr { font-style: italic; font-size: 8.5pt; }
+  .empty { padding: 20px; text-align: center; border: 1px dashed #777; }
+</style>
+</head>
+<body>
+{% include "letterhead.html" %}
+{% block body %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Grading{% endblock %}
+{% block content %}
+<h1>Grading scales &amp; pass rules</h1>
+<p class="muted">A grade applies from its minimum score (weighted %) upwards. One grade must start at 0. Ticking "Pass" counts the grade as a subject pass. Grades are ranked by their minimum score, so the highest and lowest grades in the statistics follow this order. Changes apply to every result immediately.</p>
+<form method="post" class="card form-row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="level" value="general">
+  <label>A candidate "passes" with at least <input name="min_subjects_pass" value="{{ min_subjects }}" class="tiny"> subjects passed</label>
+  <button class="btn primary">Save</button>
+</form>
+<div class="cards">
+{% for code, lv in LEVELS.items() %}
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="level" value="{{ code }}">
+  <h2>{{ lv.name_en }}</h2>
+  <table class="grid">
+    <thead><tr><th>Grade</th><th>Minimum %</th><th>Pass</th></tr></thead>
+    <tbody>
+    {% for g in scales[code] %}
+      <tr><td><input name="grade" value="{{ g.grade }}" class="tiny"></td><td><input name="min_score" value="{{ g.min_score|string|replace('.0','') }}" class="tiny"></td>
+      <td><input type="checkbox" name="is_pass" value="{{ loop.index0 }}" {{ 'checked' if g.is_pass }}></td></tr>
+    {% endfor %}
+    {% set n = scales[code]|length %}
+    {% for i in range(2) %}
+      <tr class="add-row"><td><input name="grade" class="tiny" placeholder="new"></td><td><input name="min_score" class="tiny"></td><td><input type="checkbox" name="is_pass" value="{{ n + i }}"></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">Clear a grade's letter to remove it.</p>
+  <button class="btn primary">Save {{ code }} Level scale</button>
+</form>
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,962 @@
+"""Pre-Mock Results & Statistics Portal (GCE O Level & A Level).
+
+Teachers enter Paper 1/2 (O Level) or Paper 1/2/3 (A Level) marks for the
+classes and subjects assigned to them. The Vice Principal / Principal tracks
+submission, adjusts grading, and downloads separate O Level and A Level
+result sheets and subject statistics as PDF, Word and Excel.
+"""
+import csv
+import hmac
+import io
+import os
+import secrets
+from datetime import datetime
+from functools import wraps
+
+import click
+from flask import (
+    Flask,
+    abort,
+    flash,
+    g,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from config import Config
+from database import (
+    audit,
+    close_db,
+    execute,
+    get_db,
+    get_settings,
+    init_db,
+    query,
+    set_setting,
+    DEFAULT_SETTINGS,
+)
+from grading import (
+    LEVELS,
+    compile_results,
+    grade_for,
+    load_scale,
+    mark_status,
+    papers_for,
+    subject_label,
+    subject_score,
+)
+
+app = Flask(__name__)
+app.config.from_object(Config)
+app.teardown_appcontext(close_db)
+init_db(app)
+
+ROLES = {"teacher": "Teacher", "vp": "Vice Principal / Principal", "admin": "Administrator"}
+MANAGER_ROLES = ("vp", "admin")
+
+
+# --------------------------------------------------------------------------
+# Auth, CSRF and helpers
+# --------------------------------------------------------------------------
+@app.before_request
+def load_user_and_check_csrf():
+    g.user = None
+    uid = session.get("user_id")
+    if uid:
+        user = query("SELECT * FROM users WHERE id = ? AND active = 1", (uid,), one=True)
+        if user is None:
+            session.clear()
+        else:
+            g.user = user
+    if request.method == "POST":
+        sent = request.form.get("csrf_token", "")
+        expected = session.get("csrf_token", "")
+        if not expected or not hmac.compare_digest(sent, expected):
+            abort(400, "Your form expired. Go back, reload the page and try again.")
+
+
+def csrf_token():
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_urlsafe(32)
+    return session["csrf_token"]
+
+
+@app.context_processor
+def inject_globals():
+    return {
+        "csrf_token": csrf_token,
+        "current_user": g.get("user"),
+        "ROLES": ROLES,
+        "LEVELS": LEVELS,
+        "is_manager": bool(g.get("user") and g.user["role"] in MANAGER_ROLES),
+        "subject_label": subject_label,
+    }
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.user is None:
+            return redirect(url_for("login", next=request.path))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def role_required(*roles):
+    def decorator(view):
+        @wraps(view)
+        @login_required
+        def wrapped(*args, **kwargs):
+            if g.user["role"] not in roles:
+                abort(403)
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    return decorator
+
+
+manager_required = role_required(*MANAGER_ROLES)
+
+
+def parse_level(value):
+    value = (value or "").upper()
+    if value not in LEVELS:
+        abort(404)
+    return value
+
+
+def to_float(value, default=None):
+    try:
+        return float(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def logo_path():
+    if os.path.exists(app.config["UPLOADED_LOGO"]):
+        return app.config["UPLOADED_LOGO"]
+    return app.config["STATIC_LOGO"]
+
+
+def letterhead():
+    data = get_settings()
+    data["logo_path"] = logo_path()
+    return data
+
+
+def assignment_or_404(assignment_id):
+    row = query(
+        "SELECT a.*, c.name AS class_name, c.level, s.name AS subject_name, s.code AS subject_code, "
+        "u.full_name AS teacher_name FROM assignments a "
+        "JOIN classes c ON c.id = a.class_id JOIN subjects s ON s.id = a.subject_id "
+        "LEFT JOIN users u ON u.id = a.teacher_id WHERE a.id = ?",
+        (assignment_id,),
+        one=True,
+    )
+    if row is None:
+        abort(404)
+    if g.user["role"] not in MANAGER_ROLES and row["teacher_id"] != g.user["id"]:
+        abort(403)
+    return row
+
+
+def assignment_progress(where="", args=()):
+    """Assignments with counts of students and of entered marks."""
+    rows = query(
+        "SELECT a.*, c.name AS class_name, c.level, s.name AS subject_name, s.code AS subject_code, "
+        "u.full_name AS teacher_name, "
+        "(SELECT COUNT(*) FROM students st WHERE st.class_id = a.class_id) AS student_count "
+        "FROM assignments a JOIN classes c ON c.id = a.class_id JOIN subjects s ON s.id = a.subject_id "
+        "LEFT JOIN users u ON u.id = a.teacher_id " + where + " ORDER BY c.level DESC, c.name, s.sort_order, s.name",
+        args,
+    )
+    result = []
+    for r in rows:
+        item = dict(r)
+        counts = {"complete": 0, "absent": 0, "partial": 0}
+        for m in query(
+            "SELECT m.* FROM marks m JOIN students st ON st.id = m.student_id "
+            "WHERE st.class_id = ? AND m.subject_id = ?",
+            (r["class_id"], r["subject_id"]),
+        ):
+            status = mark_status(m, r["level"])
+            if status in counts:
+                counts[status] += 1
+        item.update(counts)
+        item["entered"] = counts["complete"] + counts["absent"]
+        result.append(item)
+    return result
+
+
+# --------------------------------------------------------------------------
+# Login / logout / account
+# --------------------------------------------------------------------------
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if g.user:
+        return redirect(url_for("index"))
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        user = query("SELECT * FROM users WHERE username = ?", (username,), one=True)
+        if user and user["active"] and check_password_hash(user["password_hash"], password):
+            token = session.get("csrf_token")
+            session.clear()
+            session.permanent = True
+            session["user_id"] = user["id"]
+            session["csrf_token"] = token or secrets.token_urlsafe(32)
+            audit(user["id"], "login")
+            nxt = request.args.get("next", "")
+            if nxt.startswith("/") and not nxt.startswith("//"):
+                return redirect(nxt)
+            return redirect(url_for("index"))
+        flash("Wrong username or password.", "error")
+    return render_template("login.html")
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    flash("You have been signed out.", "info")
+    return redirect(url_for("login"))
+
+
+@app.route("/account/password", methods=["GET", "POST"])
+@login_required
+def change_password():
+    if request.method == "POST":
+        current = request.form.get("current", "")
+        new = request.form.get("new", "")
+        confirm = request.form.get("confirm", "")
+        if not check_password_hash(g.user["password_hash"], current):
+            flash("Your current password is not correct.", "error")
+        elif len(new) < 8:
+            flash("The new password must have at least 8 characters.", "error")
+        elif new != confirm:
+            flash("The two new passwords do not match.", "error")
+        else:
+            execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(new), g.user["id"]))
+            audit(g.user["id"], "change_password")
+            flash("Password changed.", "success")
+            return redirect(url_for("index"))
+    return render_template("change_password.html")
+
+
+@app.route("/")
+@login_required
+def index():
+    if g.user["role"] in MANAGER_ROLES:
+        return redirect(url_for("vp_dashboard"))
+    return redirect(url_for("teacher_dashboard"))
+
+
+# --------------------------------------------------------------------------
+# Teacher: dashboard and mark entry
+# --------------------------------------------------------------------------
+@app.route("/teacher")
+@login_required
+def teacher_dashboard():
+    rows = assignment_progress("WHERE a.teacher_id = ?", (g.user["id"],))
+    return render_template("teacher_dashboard.html", assignments=rows)
+
+
+@app.route("/marks/<int:assignment_id>", methods=["GET", "POST"])
+@login_required
+def enter_marks(assignment_id):
+    asg = assignment_or_404(assignment_id)
+    level = asg["level"]
+    papers = papers_for(level)
+    subject = query("SELECT * FROM subjects WHERE id = ?", (asg["subject_id"],), one=True)
+    students = query("SELECT * FROM students WHERE class_id = ? ORDER BY candidate_no, name", (asg["class_id"],))
+    existing = {
+        m["student_id"]: m
+        for m in query(
+            "SELECT m.* FROM marks m JOIN students s ON s.id = m.student_id WHERE s.class_id = ? AND m.subject_id = ?",
+            (asg["class_id"], asg["subject_id"]),
+        )
+    }
+    is_manager = g.user["role"] in MANAGER_ROLES
+    can_edit = not asg["locked"] or is_manager
+    scale = load_scale(level)
+
+    values = {}
+    errors = {}
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+        if not can_edit:
+            flash("This subject is locked. Ask the Vice Principal to unlock it.", "error")
+            return redirect(url_for("enter_marks", assignment_id=assignment_id))
+
+        parsed = {}
+        for st in students:
+            sid = st["id"]
+            absent = request.form.get(f"abs_{sid}") == "1"
+            row = {"absent": absent}
+            values[sid] = {"absent": absent}
+            for p in papers:
+                raw = request.form.get(f"{p}_{sid}", "").strip()
+                values[sid][p] = raw
+                if absent or raw == "":
+                    row[p] = None
+                    continue
+                num = to_float(raw.replace(",", "."))
+                maximum = subject[f"{p}_max"]
+                if num is None or num < 0 or num > maximum:
+                    errors.setdefault(sid, []).append(f"{p.upper()} must be a number from 0 to {maximum:g}")
+                else:
+                    row[p] = num
+            parsed[sid] = row
+
+        if errors:
+            flash("Nothing was saved. Correct the highlighted rows and save again.", "error")
+        else:
+            conn = get_db()
+            now = datetime.utcnow().isoformat(timespec="seconds")
+            for sid, row in parsed.items():
+                vals = [row.get(p) for p in ("p1", "p2", "p3")]
+                if not row["absent"] and all(row.get(p) is None for p in papers):
+                    conn.execute("DELETE FROM marks WHERE student_id = ? AND subject_id = ?", (sid, asg["subject_id"]))
+                    continue
+                conn.execute(
+                    "INSERT INTO marks (student_id, subject_id, p1, p2, p3, absent, updated_by, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (student_id, subject_id) DO UPDATE SET "
+                    "p1 = excluded.p1, p2 = excluded.p2, p3 = excluded.p3, absent = excluded.absent, "
+                    "updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+                    (sid, asg["subject_id"], *vals, 1 if row["absent"] else 0, g.user["id"], now),
+                )
+            conn.commit()
+            audit(g.user["id"], "save_marks", f"assignment {assignment_id}")
+
+            if action == "submit":
+                partial = [sid for sid, row in parsed.items() if not row["absent"] and any(row.get(p) is None for p in papers) and not all(row.get(p) is None for p in papers)]
+                if partial:
+                    flash(
+                        f"Marks saved, but not submitted: {len(partial)} student(s) have a paper missing. "
+                        "Enter 0 for a missed paper or tick ABS for a student absent from the subject.",
+                        "error",
+                    )
+                else:
+                    execute(
+                        "UPDATE assignments SET locked = 1, locked_at = ?, locked_by = ? WHERE id = ?",
+                        (now, g.user["id"], assignment_id),
+                    )
+                    audit(g.user["id"], "lock", f"assignment {assignment_id}")
+                    flash("Marks saved and submitted. The subject is now locked.", "success")
+                    return redirect(url_for("index"))
+            else:
+                flash("Marks saved.", "success")
+            return redirect(url_for("enter_marks", assignment_id=assignment_id))
+    else:
+        for st in students:
+            m = existing.get(st["id"])
+            values[st["id"]] = {
+                "absent": bool(m and m["absent"]),
+                **{p: ("" if not m or m[p] is None else f"{m[p]:g}") for p in papers},
+            }
+
+    rows = []
+    for st in students:
+        m = existing.get(st["id"])
+        grade = score = None
+        if m is not None and mark_status(m, level) == "complete":
+            score = subject_score(subject, m, level)
+            if score is not None:
+                grade = grade_for(score, scale)["grade"]
+        rows.append({"student": st, "values": values[st["id"]], "errors": errors.get(st["id"], []), "score": score, "grade": grade})
+
+    return render_template(
+        "enter_marks.html",
+        asg=asg,
+        subject=subject,
+        papers=papers,
+        rows=rows,
+        can_edit=can_edit,
+        scale=scale,
+    )
+
+
+@app.route("/marks/<int:assignment_id>/lock", methods=["POST"])
+@manager_required
+def toggle_lock(assignment_id):
+    asg = assignment_or_404(assignment_id)
+    if asg["locked"]:
+        execute("UPDATE assignments SET locked = 0, locked_at = NULL, locked_by = NULL WHERE id = ?", (assignment_id,))
+        audit(g.user["id"], "unlock", f"assignment {assignment_id}")
+        flash(f"{asg['subject_name']} ({asg['class_name']}) unlocked for editing.", "info")
+    else:
+        execute(
+            "UPDATE assignments SET locked = 1, locked_at = ?, locked_by = ? WHERE id = ?",
+            (datetime.utcnow().isoformat(timespec="seconds"), g.user["id"], assignment_id),
+        )
+        audit(g.user["id"], "lock", f"assignment {assignment_id}")
+        flash(f"{asg['subject_name']} ({asg['class_name']}) locked.", "info")
+    return redirect(request.form.get("back") or url_for("vp_dashboard"))
+
+
+# --------------------------------------------------------------------------
+# Vice Principal dashboard, previews and exports
+# --------------------------------------------------------------------------
+@app.route("/vp")
+@manager_required
+def vp_dashboard():
+    rows = assignment_progress()
+    summaries = {lv: compile_results(lv)["summary"] for lv in LEVELS}
+    classes = {lv: query("SELECT * FROM classes WHERE level = ? ORDER BY name", (lv,)) for lv in LEVELS}
+    unassigned = query(
+        "SELECT c.name AS class_name, s.name AS subject_name FROM classes c JOIN subjects s ON s.level = c.level "
+        "WHERE NOT EXISTS (SELECT 1 FROM assignments a WHERE a.class_id = c.id AND a.subject_id = s.id) "
+        "ORDER BY c.name, s.name LIMIT 50"
+    )
+    locked = sum(1 for r in rows if r["locked"])
+    return render_template(
+        "vp_dashboard.html",
+        assignments=rows,
+        summaries=summaries,
+        classes=classes,
+        locked=locked,
+        unassigned=unassigned,
+    )
+
+
+def _class_arg(level):
+    cid = request.args.get("class_id", type=int)
+    if cid:
+        row = query("SELECT id FROM classes WHERE id = ? AND level = ?", (cid, level), one=True)
+        if row is None:
+            abort(404)
+    return cid
+
+
+@app.route("/vp/preview/<level>/<kind>")
+@manager_required
+def preview(level, kind):
+    level = parse_level(level)
+    if kind not in ("results", "statistics"):
+        abort(404)
+    data = compile_results(level, _class_arg(level))
+    return render_template("preview.html", data=data, kind=kind, classes=query("SELECT * FROM classes WHERE level = ? ORDER BY name", (level,)))
+
+
+def _filename(level, kind, data, fmt):
+    year = (get_settings().get("academic_year") or "").replace("/", "-")
+    parts = ["PreMock", f"{level}-Level", "Results" if kind == "results" else "Statistics"]
+    if data["class_name"]:
+        parts.append("".join(ch if ch.isalnum() else "-" for ch in data["class_name"]).strip("-"))
+    if year:
+        parts.append(year)
+    return "_".join(parts) + "." + fmt
+
+
+MIMETYPES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def _export(level, kind, fmt, pdf_template):
+    if fmt not in MIMETYPES:
+        abort(404)
+    data = compile_results(level, _class_arg(level))
+    lh = letterhead()
+    generated = datetime.now().strftime("%d/%m/%Y %H:%M")
+    if fmt == "pdf":
+        from exports.pdf_exporter import render_pdf
+
+        content = render_pdf(pdf_template, data=data, lh=lh, generated=generated)
+    elif fmt == "xlsx":
+        from exports import excel_exporter
+
+        builder = excel_exporter.build_results if kind == "results" else excel_exporter.build_statistics
+        content = builder(data, lh, generated)
+    else:
+        from exports import docx_exporter
+
+        builder = docx_exporter.build_results if kind == "results" else docx_exporter.build_statistics
+        content = builder(data, lh, generated)
+    audit(g.user["id"], "export", f"{level} {kind} {fmt}")
+    return send_file(
+        io.BytesIO(content),
+        mimetype=MIMETYPES[fmt],
+        as_attachment=True,
+        download_name=_filename(level, kind, data, fmt),
+    )
+
+
+# O Level and A Level deliberately have separate routes and templates.
+@app.route("/export/o-level/results.<fmt>")
+@manager_required
+def export_olevel_results(fmt):
+    return _export("O", "results", fmt, "pdf_olevel_results.html")
+
+
+@app.route("/export/o-level/statistics.<fmt>")
+@manager_required
+def export_olevel_stats(fmt):
+    return _export("O", "statistics", fmt, "pdf_olevel_stats.html")
+
+
+@app.route("/export/a-level/results.<fmt>")
+@manager_required
+def export_alevel_results(fmt):
+    return _export("A", "results", fmt, "pdf_alevel_results.html")
+
+
+@app.route("/export/a-level/statistics.<fmt>")
+@manager_required
+def export_alevel_stats(fmt):
+    return _export("A", "statistics", fmt, "pdf_alevel_stats.html")
+
+
+# --------------------------------------------------------------------------
+# Management: users
+# --------------------------------------------------------------------------
+@app.route("/admin/users", methods=["GET", "POST"])
+@manager_required
+def admin_users():
+    if request.method == "POST":
+        action = request.form.get("action")
+        uid = request.form.get("user_id", type=int)
+        if action == "add":
+            username = request.form.get("username", "").strip()
+            full_name = request.form.get("full_name", "").strip()
+            role = request.form.get("role", "teacher")
+            password = request.form.get("password", "")
+            if role not in ROLES or not username or not full_name:
+                flash("Fill in the username, full name and role.", "error")
+            elif role == "admin" and g.user["role"] != "admin" and query("SELECT 1 FROM users WHERE role = 'admin'", one=True):
+                flash("Only an administrator can add another administrator.", "error")
+            elif len(password) < 8:
+                flash("The password must have at least 8 characters.", "error")
+            elif query("SELECT 1 FROM users WHERE username = ?", (username,), one=True):
+                flash(f"The username {username} is already taken.", "error")
+            else:
+                execute(
+                    "INSERT INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
+                    (username, full_name, generate_password_hash(password), role),
+                )
+                audit(g.user["id"], "add_user", username)
+                flash(f"Account {username} created.", "success")
+        elif uid:
+            target = query("SELECT * FROM users WHERE id = ?", (uid,), one=True)
+            if target is None:
+                abort(404)
+            if action == "reset":
+                password = request.form.get("password", "")
+                if len(password) < 8:
+                    flash("The new password must have at least 8 characters.", "error")
+                else:
+                    execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(password), uid))
+                    audit(g.user["id"], "reset_password", target["username"])
+                    flash(f"Password reset for {target['username']}.", "success")
+            elif action == "toggle":
+                if uid == g.user["id"]:
+                    flash("You cannot deactivate your own account.", "error")
+                else:
+                    execute("UPDATE users SET active = 1 - active WHERE id = ?", (uid,))
+                    flash(f"{target['username']} {'deactivated' if target['active'] else 'reactivated'}.", "info")
+            elif action == "delete":
+                if uid == g.user["id"]:
+                    flash("You cannot delete your own account.", "error")
+                else:
+                    execute("DELETE FROM users WHERE id = ?", (uid,))
+                    audit(g.user["id"], "delete_user", target["username"])
+                    flash(f"{target['username']} deleted. Their subjects are now unassigned.", "info")
+        return redirect(url_for("admin_users"))
+    users = query("SELECT * FROM users ORDER BY role DESC, full_name")
+    return render_template("admin_users.html", users=users)
+
+
+# --------------------------------------------------------------------------
+# Management: classes and students
+# --------------------------------------------------------------------------
+@app.route("/admin/classes", methods=["GET", "POST"])
+@manager_required
+def admin_classes():
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "add":
+            name = request.form.get("name", "").strip()
+            level = request.form.get("level", "")
+            if not name or level not in LEVELS:
+                flash("Give the class a name and a level.", "error")
+            elif query("SELECT 1 FROM classes WHERE name = ? AND level = ?", (name, level), one=True):
+                flash("That class already exists.", "error")
+            else:
+                execute("INSERT INTO classes (name, level) VALUES (?, ?)", (name, level))
+                flash(f"Class {name} added.", "success")
+        elif action == "delete":
+            cid = request.form.get("class_id", type=int)
+            execute("DELETE FROM classes WHERE id = ?", (cid,))
+            audit(g.user["id"], "delete_class", str(cid))
+            flash("Class deleted, with its students and their marks.", "info")
+        return redirect(url_for("admin_classes"))
+    classes = query(
+        "SELECT c.*, (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS student_count "
+        "FROM classes c ORDER BY c.level DESC, c.name"
+    )
+    return render_template("admin_classes.html", classes=classes)
+
+
+@app.route("/admin/classes/<int:class_id>/students", methods=["GET", "POST"])
+@manager_required
+def admin_students(class_id):
+    klass = query("SELECT * FROM classes WHERE id = ?", (class_id,), one=True)
+    if klass is None:
+        abort(404)
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "add":
+            name = request.form.get("name", "").strip()
+            if not name:
+                flash("The student's name is required.", "error")
+            else:
+                execute(
+                    "INSERT INTO students (candidate_no, matricule, name, class_id) VALUES (?, ?, ?, ?)",
+                    (request.form.get("candidate_no", "").strip() or None, request.form.get("matricule", "").strip() or None, name, class_id),
+                )
+                flash(f"{name} added.", "success")
+        elif action == "update":
+            sid = request.form.get("student_id", type=int)
+            name = request.form.get("name", "").strip()
+            if name:
+                execute(
+                    "UPDATE students SET candidate_no = ?, matricule = ?, name = ? WHERE id = ? AND class_id = ?",
+                    (request.form.get("candidate_no", "").strip() or None, request.form.get("matricule", "").strip() or None, name, sid, class_id),
+                )
+                flash("Student updated.", "success")
+        elif action == "delete":
+            sid = request.form.get("student_id", type=int)
+            execute("DELETE FROM students WHERE id = ? AND class_id = ?", (sid, class_id))
+            flash("Student removed, with their marks.", "info")
+        elif action == "import":
+            text = request.form.get("csv_text", "")
+            upload = request.files.get("csv_file")
+            if upload and upload.filename:
+                text = upload.read().decode("utf-8-sig", errors="replace")
+            added = 0
+            conn = get_db()
+            for row in csv.reader(io.StringIO(text)):
+                cells = [c.strip() for c in row]
+                if not any(cells):
+                    continue
+                if len(cells) == 1:
+                    cand, mat, name = None, None, cells[0]
+                elif len(cells) == 2:
+                    cand, mat, name = cells[0], None, cells[1]
+                else:
+                    cand, mat, name = cells[0], cells[1], cells[2]
+                if not name or name.lower() in ("name", "student name", "nom"):
+                    continue
+                conn.execute(
+                    "INSERT INTO students (candidate_no, matricule, name, class_id) VALUES (?, ?, ?, ?)",
+                    (cand or None, mat or None, name, class_id),
+                )
+                added += 1
+            conn.commit()
+            audit(g.user["id"], "import_students", f"class {class_id}: {added}")
+            flash(f"{added} student(s) imported.", "success" if added else "error")
+        return redirect(url_for("admin_students", class_id=class_id))
+    students = query("SELECT * FROM students WHERE class_id = ? ORDER BY candidate_no, name", (class_id,))
+    return render_template("admin_students.html", klass=klass, students=students)
+
+
+# --------------------------------------------------------------------------
+# Management: subjects
+# --------------------------------------------------------------------------
+def _subject_form(level):
+    vals = {"name": request.form.get("name", "").strip(), "code": request.form.get("code", "").strip() or None}
+    vals["sort_order"] = int(to_float(request.form.get("sort_order"), 0))
+    for p in ("p1", "p2", "p3"):
+        if p == "p3" and level != "A":
+            vals["p3_max"] = vals["p3_weight"] = None
+            continue
+        vals[f"{p}_max"] = to_float(request.form.get(f"{p}_max"), 100)
+        vals[f"{p}_weight"] = to_float(request.form.get(f"{p}_weight"), 1)
+        if vals[f"{p}_max"] <= 0 or vals[f"{p}_weight"] < 0:
+            return None, "Maximum marks must be above 0 and weights cannot be negative."
+    if not vals["name"]:
+        return None, "The subject name is required."
+    return vals, None
+
+
+@app.route("/admin/subjects", methods=["GET", "POST"])
+@manager_required
+def admin_subjects():
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action in ("add", "update"):
+            level = request.form.get("level", "")
+            if action == "update":
+                sid = request.form.get("subject_id", type=int)
+                existing = query("SELECT * FROM subjects WHERE id = ?", (sid,), one=True)
+                if existing is None:
+                    abort(404)
+                level = existing["level"]
+            if level not in LEVELS:
+                flash("Choose a level.", "error")
+                return redirect(url_for("admin_subjects"))
+            vals, err = _subject_form(level)
+            if err:
+                flash(err, "error")
+            elif action == "add":
+                if query("SELECT 1 FROM subjects WHERE name = ? AND level = ?", (vals["name"], level), one=True):
+                    flash("That subject already exists at this level.", "error")
+                else:
+                    execute(
+                        "INSERT INTO subjects (name, code, level, p1_max, p2_max, p3_max, p1_weight, p2_weight, p3_weight, sort_order) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (vals["name"], vals["code"], level, vals["p1_max"], vals["p2_max"], vals["p3_max"],
+                         vals["p1_weight"], vals["p2_weight"], vals["p3_weight"], vals["sort_order"]),
+                    )
+                    flash(f"{vals['name']} added.", "success")
+            else:
+                execute(
+                    "UPDATE subjects SET name = ?, code = ?, p1_max = ?, p2_max = ?, p3_max = ?, p1_weight = ?, "
+                    "p2_weight = ?, p3_weight = ?, sort_order = ? WHERE id = ?",
+                    (vals["name"], vals["code"], vals["p1_max"], vals["p2_max"], vals["p3_max"],
+                     vals["p1_weight"], vals["p2_weight"], vals["p3_weight"], vals["sort_order"], sid),
+                )
+                audit(g.user["id"], "update_subject", vals["name"])
+                flash(f"{vals['name']} updated.", "success")
+        elif action == "delete":
+            sid = request.form.get("subject_id", type=int)
+            execute("DELETE FROM subjects WHERE id = ?", (sid,))
+            audit(g.user["id"], "delete_subject", str(sid))
+            flash("Subject deleted, with its marks.", "info")
+        return redirect(url_for("admin_subjects"))
+    subjects = {lv: query("SELECT * FROM subjects WHERE level = ? ORDER BY sort_order, name", (lv,)) for lv in LEVELS}
+    return render_template("admin_subjects.html", subjects=subjects)
+
+
+# --------------------------------------------------------------------------
+# Management: assignments
+# --------------------------------------------------------------------------
+@app.route("/admin/assignments", methods=["GET", "POST"])
+@manager_required
+def admin_assignments():
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "add":
+            teacher_id = request.form.get("teacher_id", type=int)
+            class_id = request.form.get("class_id", type=int)
+            subject_ids = request.form.getlist("subject_id", type=int)
+            klass = query("SELECT * FROM classes WHERE id = ?", (class_id,), one=True)
+            if not klass or not subject_ids:
+                flash("Choose a class and at least one subject.", "error")
+            else:
+                added = skipped = 0
+                for sid in subject_ids:
+                    subj = query("SELECT * FROM subjects WHERE id = ?", (sid,), one=True)
+                    if not subj or subj["level"] != klass["level"]:
+                        skipped += 1
+                        continue
+                    cur = get_db().execute(
+                        "INSERT OR IGNORE INTO assignments (teacher_id, class_id, subject_id) VALUES (?, ?, ?)",
+                        (teacher_id or None, class_id, sid),
+                    )
+                    if cur.rowcount:
+                        added += 1
+                    else:
+                        skipped += 1
+                get_db().commit()
+                msg = f"{added} assignment(s) added."
+                if skipped:
+                    msg += f" {skipped} skipped (already assigned or a different level)."
+                flash(msg, "success" if added else "error")
+        elif action == "reassign":
+            execute(
+                "UPDATE assignments SET teacher_id = ? WHERE id = ?",
+                (request.form.get("teacher_id", type=int) or None, request.form.get("assignment_id", type=int)),
+            )
+            flash("Teacher changed.", "success")
+        elif action == "delete":
+            execute("DELETE FROM assignments WHERE id = ?", (request.form.get("assignment_id", type=int),))
+            flash("Assignment removed. Marks already entered are kept.", "info")
+        return redirect(url_for("admin_assignments"))
+    return render_template(
+        "admin_assignments.html",
+        assignments=assignment_progress(),
+        teachers=query("SELECT * FROM users WHERE active = 1 ORDER BY full_name"),
+        classes=query("SELECT * FROM classes ORDER BY level DESC, name"),
+        subjects=query("SELECT * FROM subjects ORDER BY level DESC, sort_order, name"),
+    )
+
+
+# --------------------------------------------------------------------------
+# Management: grading scale and school settings
+# --------------------------------------------------------------------------
+@app.route("/admin/grading", methods=["GET", "POST"])
+@manager_required
+def admin_grading():
+    if request.method == "POST":
+        level = request.form.get("level", "")
+        if level == "general":
+            n = to_float(request.form.get("min_subjects_pass"))
+            if n is None or n < 1 or n != int(n):
+                flash("The number of subjects must be a whole number of 1 or more.", "error")
+            else:
+                set_setting("min_subjects_pass", str(int(n)))
+                flash(f"Candidates now need {int(n)} subjects to count as passing.", "success")
+            return redirect(url_for("admin_grading"))
+        if level not in LEVELS:
+            abort(400)
+        grades = request.form.getlist("grade")
+        mins = request.form.getlist("min_score")
+        passes = set(request.form.getlist("is_pass"))
+        rows = []
+        for i, (gr, mn) in enumerate(zip(grades, mins)):
+            gr = gr.strip().upper()
+            if not gr:
+                continue
+            mval = to_float(mn)
+            if mval is None or not 0 <= mval <= 100:
+                flash(f"Minimum score for {gr} must be from 0 to 100.", "error")
+                return redirect(url_for("admin_grading"))
+            rows.append((gr, mval, 1 if str(i) in passes else 0))
+        names = [r[0] for r in rows]
+        if not rows or len(set(names)) != len(names):
+            flash("Each grade needs a unique letter.", "error")
+        elif not any(r[1] == 0 for r in rows):
+            flash("One grade must start at 0 so that every score gets a grade.", "error")
+        elif len({r[1] for r in rows}) != len(rows):
+            flash("Two grades cannot have the same minimum score.", "error")
+        else:
+            conn = get_db()
+            conn.execute("DELETE FROM grade_scale WHERE level = ?", (level,))
+            conn.executemany(
+                "INSERT INTO grade_scale (level, grade, min_score, is_pass) VALUES (?, ?, ?, ?)",
+                [(level, *r) for r in rows],
+            )
+            conn.commit()
+            audit(g.user["id"], "update_grading", f"{level}: {rows}")
+            flash(f"{LEVELS[level]['name_en']} grading scale saved.", "success")
+        return redirect(url_for("admin_grading"))
+    return render_template(
+        "admin_grading.html",
+        scales={lv: load_scale(lv) for lv in LEVELS},
+        min_subjects=get_settings().get("min_subjects_pass", "4"),
+    )
+
+
+SETTING_FIELDS = [
+    ("republic_en", "Republic (English)"), ("republic_fr", "Republic (French)"),
+    ("motto_en", "Motto (English)"), ("motto_fr", "Motto (French)"),
+    ("ministry_en", "Ministry (English)"), ("ministry_fr", "Ministry (French)"),
+    ("school_name_en", "School name (English)"), ("school_name_fr", "School name (French)"),
+    ("address_en", "Address (English)"), ("address_fr", "Address (French)"),
+    ("contact_line", "Contact line (under the letterhead)"), ("academic_year", "Academic year"),
+    ("exam_title_en", "Exam title (English)"), ("exam_title_fr", "Exam title (French)"),
+    ("sig_hod", "Signature 1 label"), ("sig_vp", "Signature 2 label"), ("sig_principal", "Signature 3 label"),
+]
+
+
+@app.route("/admin/settings", methods=["GET", "POST"])
+@manager_required
+def admin_settings():
+    if request.method == "POST":
+        if request.form.get("action") == "reset_logo":
+            if os.path.exists(app.config["UPLOADED_LOGO"]):
+                os.remove(app.config["UPLOADED_LOGO"])
+            flash("Logo reset to static/logo.png.", "info")
+            return redirect(url_for("admin_settings"))
+        for key, _label in SETTING_FIELDS:
+            set_setting(key, request.form.get(key, DEFAULT_SETTINGS.get(key, "")).strip())
+        upload = request.files.get("logo")
+        if upload and upload.filename:
+            try:
+                from PIL import Image
+
+                img = Image.open(upload.stream)
+                img.load()
+                if img.mode not in ("RGB", "RGBA"):
+                    img = img.convert("RGBA")
+                img.thumbnail((600, 600))
+                os.makedirs(app.config["DATA_DIR"], exist_ok=True)
+                img.save(app.config["UPLOADED_LOGO"], "PNG")
+                flash("Logo uploaded.", "success")
+            except Exception:  # noqa: BLE001 - any unreadable image
+                flash("That file is not an image the portal can read. Use PNG or JPEG.", "error")
+        audit(g.user["id"], "update_settings")
+        flash("Letterhead settings saved.", "success")
+        return redirect(url_for("admin_settings"))
+    return render_template(
+        "admin_settings.html",
+        settings=get_settings(),
+        fields=SETTING_FIELDS,
+        custom_logo=os.path.exists(app.config["UPLOADED_LOGO"]),
+    )
+
+
+@app.route("/logo.png")
+@login_required
+def logo():
+    return send_file(logo_path(), mimetype="image/png", max_age=60)
+
+
+@app.route("/admin/audit")
+@manager_required
+def admin_audit():
+    rows = query(
+        "SELECT a.*, u.full_name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 300"
+    )
+    return render_template("admin_audit.html", rows=rows)
+
+
+@app.route("/healthz")
+def healthz():
+    query("SELECT 1")
+    return {"status": "ok"}
+
+
+@app.errorhandler(403)
+def forbidden(_e):
+    return render_template("error.html", code=403, message="You do not have access to this page."), 403
+
+
+@app.errorhandler(404)
+def not_found(_e):
+    return render_template("error.html", code=404, message="Page not found."), 404
+
+
+@app.errorhandler(400)
+def bad_request(e):
+    return render_template("error.html", code=400, message=getattr(e, "description", "Bad request.")), 400
+
+
+# --------------------------------------------------------------------------
+# CLI: flask --app app seed-demo / create-user
+# --------------------------------------------------------------------------
+@app.cli.command("create-user")
+@click.argument("username")
+@click.argument("full_name")
+@click.option("--role", type=click.Choice(list(ROLES)), default="teacher")
+@click.password_option()
+def create_user_cmd(username, full_name, role, password):
+    """Create a login from the command line."""
+    with app.app_context():
+        execute(
+            "INSERT INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
+            (username, full_name, generate_password_hash(password), role),
+        )
+    click.echo(f"Created {role} {username}.")
+
+
+@app.cli.command("seed-demo")
+def seed_demo_cmd():
+    """Fill an empty database with demo classes, subjects, teachers and marks."""
+    from seed_demo import seed
+
+    with app.app_context():
+        click.echo(seed())
+
+
+if __name__ == "__main__":
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1", port=int(os.environ.get("PORT", 5000)))

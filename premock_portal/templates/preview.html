@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Preview{% endblock %}
+{% block main_class %}container wide{% endblock %}
+{% block content %}
+{% set lv = data.level %}
+<div class="heading-row">
+  <h1>{{ lv.name_en }} · {{ 'Pre-Mock Result Sheet' if kind == 'results' else 'Subject Statistics' }}{% if data.class_name %} · {{ data.class_name }}{% endif %}</h1>
+  <form method="get" class="inline">
+    <select name="class_id" onchange="this.form.submit()">
+      <option value="">All {{ lv.code }} Level classes</option>
+      {% for c in classes %}<option value="{{ c.id }}" {{ 'selected' if data.class_name == c.name }}>{{ c.name }}</option>{% endfor %}
+    </select>
+  </form>
+</div>
+{% if kind == 'results' %}
+<div class="scroll">
+<table class="grid results">
+  <thead><tr><th>#</th><th>Candidate No.</th><th>Matricule</th><th>Name</th>{% if not data.class_name %}<th>Class</th>{% endif %}
+  {% for s in data.subjects %}<th title="{{ s.name }}">{{ subject_label(s) }}</th>{% endfor %}<th>Papers passed</th></tr></thead>
+  <tbody>
+  {% for st in data.students %}
+    <tr class="{{ '' if st.sat else 'muted' }}">
+      <td>{{ loop.index }}</td><td>{{ st.candidate_no or '' }}</td><td>{{ st.matricule or '' }}</td><td class="left">{{ st.name }}</td>
+      {% if not data.class_name %}<td>{{ st.class_name }}</td>{% endif %}
+      {% for s in data.subjects %}{% set gr = st.grades.get(s.id, '') %}
+        <td class="{{ 'pass' if gr in data.passing_grades else ('fail' if gr and gr not in ('ABS','INC') else 'dim') }}">{{ gr or '—' }}</td>
+      {% endfor %}
+      <td><b>{{ st.passed_count }}</b></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="card summary">
+  Sat: <b>{{ data.summary.sat }}</b> · Passed {{ data.threshold }} subjects and above: <b>{{ data.summary.passed_plus }}</b> ({{ data.summary.passed_plus_pct }}%)
+</div>
+{% else %}
+<table class="grid">
+  <thead><tr><th>#</th><th>Subject</th><th>Sat</th><th>Passed</th><th>Failed</th><th>Pass rate</th><th>Highest</th><th>Lowest</th>
+  {% for gr in data.grade_order %}<th>{{ gr }}</th>{% endfor %}<th>ABS</th></tr></thead>
+  <tbody>
+  {% for r in data.stats %}
+    <tr><td>{{ loop.index }}</td><td class="left">{{ r.subject.name }}</td><td>{{ r.sat }}</td><td>{{ r.passed }}</td><td>{{ r.failed }}</td>
+    <td><b>{{ r.pass_rate }}%</b></td><td>{{ r.highest }}</td><td>{{ r.lowest }}</td>
+    {% for gr in data.grade_order %}<td>{{ r.dist[gr] }}</td>{% endfor %}<td>{{ r.absent }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<div class="card summary">
+  Students who sat: <b>{{ data.summary.sat }}</b> · Passed {{ data.threshold }}+ subjects: <b>{{ data.summary.passed_plus }}</b> ({{ data.summary.passed_plus_pct }}%) · Overall subject pass rate: <b>{{ data.summary.overall_pass_rate }}%</b>
+</div>
+{% endif %}
+<p><a href="{{ url_for('vp_dashboard') }}">← Back to the dashboard</a></p>
+{% endblock %}

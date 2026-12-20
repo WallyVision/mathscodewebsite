@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Letterhead{% endblock %}
+{% block content %}
+<h1>School letterhead</h1>
+<p class="muted">These lines appear at the top of every exported sheet: English on the left, French on the right, the logo in the middle.</p>
+<form method="post" class="card" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="two-col">
+    {% for key, label in fields %}<label>{{ label }} <input name="{{ key }}" value="{{ settings[key] }}"></label>{% endfor %}
+  </div>
+  <div class="logo-row">
+    <img src="{{ url_for('logo') }}" alt="Current logo" class="logo-preview">
+    <label>Upload a new logo (PNG or JPEG) <input type="file" name="logo" accept="image/png,image/jpeg"></label>
+  </div>
+  <button class="btn primary">Save letterhead</button>
+</form>
+{% if custom_logo %}
+<form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reset_logo"><button class="btn small">Go back to the default logo</button></form>
+{% endif %}
+<p><a href="{{ url_for('admin_audit') }}">View the activity log</a></p>
+{% endblock %}

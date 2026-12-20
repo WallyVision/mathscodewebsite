@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}My subjects{% endblock %}
+{% block content %}
+<h1>My subjects</h1>
+<p class="muted">Enter Paper 1 and Paper 2 marks for Ordinary Level, and Papers 1, 2 and 3 for Advanced Level. When every student is done, press <strong>Submit &amp; lock</strong> so the Vice Principal knows you have finished.</p>
+{% if not assignments %}
+  <div class="card">No class or subject is assigned to you yet. Ask the Vice Principal to assign your subjects.</div>
+{% else %}
+<table class="grid">
+  <thead><tr><th>Level</th><th>Class</th><th>Subject</th><th>Progress</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for a in assignments %}
+    <tr>
+      <td><span class="tag lvl-{{ a.level }}">{{ a.level }} Level</span></td>
+      <td>{{ a.class_name }}</td>
+      <td>{{ a.subject_name }}</td>
+      <td>{% include "_progress.html" %}</td>
+      <td>{% if a.locked %}<span class="tag ok">Submitted</span>{% else %}<span class="tag warn">Open</span>{% endif %}</td>
+      <td><a class="btn small" href="{{ url_for('enter_marks', assignment_id=a.id) }}">{{ 'View' if a.locked else 'Enter marks' }}</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block main_class %}login-wrap{% endblock %}
+{% block content %}
+<div class="card login">
+  <img src="{{ url_for('static', filename='logo.png') }}" alt="" class="login-logo">
+  <h1>Pre-Mock Results Portal</h1>
+  <p class="muted">GCE Ordinary &amp; Advanced Level</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Username <input name="username" autocomplete="username" required autofocus></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary wide">Sign in</button>
+  </form>
+</div>
+{% endblock %}

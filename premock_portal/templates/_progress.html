@@ -1,0 +1,5 @@
+{# One assignment's progress bar. Expects `a`. #}
+{% set pct = (100 * a.entered / a.student_count) | round | int if a.student_count else 0 %}
+<div class="progress" title="{{ a.entered }} of {{ a.student_count }} students entered (absent counted)">
+  <div style="width: {{ pct }}%"></div><span>{{ a.entered }}/{{ a.student_count }}{% if a.partial %} · {{ a.partial }} incomplete{% endif %}</span>
+</div>

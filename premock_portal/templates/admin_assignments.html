@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Assignments{% endblock %}
+{% block content %}
+<h1>Teacher assignments</h1>
+<p class="muted">Each class/subject pair has one teacher. Teachers only see and edit the pairs assigned to them.</p>
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
+  <div class="form-row">
+    <label>Teacher <select name="teacher_id">{% for t in teachers %}<option value="{{ t.id }}">{{ t.full_name }} ({{ t.username }})</option>{% endfor %}</select></label>
+    <label>Class <select name="class_id" id="asg-class">{% for c in classes %}<option value="{{ c.id }}" data-level="{{ c.level }}">{{ c.name }} ({{ c.level }} Level)</option>{% endfor %}</select></label>
+  </div>
+  <fieldset class="checks" id="asg-subjects"><legend>Subjects (tick one or more)</legend>
+    {% for s in subjects %}<label data-level="{{ s.level }}"><input type="checkbox" name="subject_id" value="{{ s.id }}"> {{ s.name }}</label>{% endfor %}
+  </fieldset>
+  <button class="btn primary">Assign</button>
+</form>
+<table class="grid">
+  <thead><tr><th>Level</th><th>Class</th><th>Subject</th><th>Teacher</th><th>Progress</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for a in assignments %}
+  <tr><td><span class="tag lvl-{{ a.level }}">{{ a.level }}</span></td><td>{{ a.class_name }}</td><td>{{ a.subject_name }}</td>
+    <td><form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reassign"><input type="hidden" name="assignment_id" value="{{ a.id }}">
+      <select name="teacher_id" onchange="this.form.submit()"><option value="">— none —</option>{% for t in teachers %}<option value="{{ t.id }}" {{ 'selected' if t.id == a.teacher_id }}>{{ t.full_name }}</option>{% endfor %}</select></form></td>
+    <td>{% include "_progress.html" %}</td>
+    <td>{% if a.locked %}<span class="tag ok">Submitted</span>{% else %}<span class="tag warn">Open</span>{% endif %}</td>
+    <td><form method="post" class="inline" onsubmit="return confirm('Remove this assignment? Marks already entered are kept.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="assignment_id" value="{{ a.id }}"><button class="btn small danger">Remove</button></form></td></tr>
+  {% else %}<tr><td colspan="7">No assignments yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}
+{% block scripts %}
+<script>
+const cls = document.getElementById('asg-class');
+function syncSubjects() {
+  const opt = cls.options[cls.selectedIndex]; if (!opt) return;
+  document.querySelectorAll('#asg-subjects label').forEach(l => {
+    const show = l.dataset.level === opt.dataset.level;
+    l.style.display = show ? '' : 'none';
+    if (!show) l.querySelector('input').checked = false;
+  });
+}
+if (cls) { cls.addEventListener('change', syncSubjects); syncSubjects(); }
+</script>
+{% endblock %}

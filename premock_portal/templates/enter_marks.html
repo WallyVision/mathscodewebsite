@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}{{ asg.subject_name }} · {{ asg.class_name }}{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div>
+    <h1>{{ asg.subject_name }} <small class="muted">· {{ asg.class_name }} · {{ LEVELS[asg.level].name_en }}</small></h1>
+    <p class="muted">
+      {% for p in papers %}{{ p|upper }} out of {{ subject[p ~ '_max']|round(1)|string|replace('.0','') }} (weight {{ subject[p ~ '_weight']|round(2)|string|replace('.0','') }}){% if not loop.last %} · {% endif %}{% endfor %}
+      · Teacher: {{ asg.teacher_name or 'unassigned' }}
+    </p>
+  </div>
+  <div>
+    {% if asg.locked %}<span class="tag ok">Submitted &amp; locked</span>{% else %}<span class="tag warn">Open for entry</span>{% endif %}
+  </div>
+</div>
+
+{% if asg.locked and not is_manager %}
+  <div class="flash info">You have submitted this subject, so it is read-only. Ask the Vice Principal to unlock it if you need to change a mark.</div>
+{% elif asg.locked %}
+  <div class="flash info">This subject is locked. As Vice Principal you can still correct marks.</div>
+{% endif %}
+
+<div class="card scale-hint">
+  Grades: {% for g in scale %}<span class="tag {{ 'ok' if g.is_pass else 'bad' }}">{{ g.grade }} ≥ {{ g.min_score|round(1)|string|replace('.0','') }}%</span> {% endfor %}
+  <span class="muted">Leave a row empty if the student does not take this subject. Tick ABS if they were absent. Enter 0 for a missed paper.</span>
+</div>
+
+{% if not rows %}
+  <div class="card">This class has no students yet.</div>
+{% else %}
+<form method="post" id="marks-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <table class="grid marks">
+    <thead>
+      <tr><th>#</th><th>Candidate No.</th><th>Name</th>
+      {% for p in papers %}<th>{{ p|upper }}<br><small>/ {{ subject[p ~ '_max']|round(1)|string|replace('.0','') }}</small></th>{% endfor %}
+      <th>ABS</th><th>Score %</th><th>Grade</th></tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+      {% set sid = r.student.id %}
+      <tr class="{{ 'row-error' if r.errors }}" data-sid="{{ sid }}">
+        <td>{{ loop.index }}</td>
+        <td>{{ r.student.candidate_no or '' }}</td>
+        <td class="left">{{ r.student.name }}{% for e in r.errors %}<div class="err">{{ e }}</div>{% endfor %}</td>
+        {% for p in papers %}
+        <td><input class="mark" name="{{ p }}_{{ sid }}" value="{{ r['values'][p] }}" inputmode="decimal" data-paper="{{ p }}" data-max="{{ subject[p ~ '_max'] }}" {{ 'disabled' if not can_edit }} autocomplete="off"></td>
+        {% endfor %}
+        <td><input type="checkbox" class="abs" name="abs_{{ sid }}" value="1" {{ 'checked' if r['values'].absent }} {{ 'disabled' if not can_edit }}></td>
+        <td class="score">{{ r.score if r.score is not none else '' }}</td>
+        <td class="grade">{{ r.grade or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if can_edit %}
+  <div class="actions sticky">
+    <button class="btn primary" name="action" value="save">Save marks</button>
+    {% if not asg.locked %}
+    <button class="btn" name="action" value="submit" onclick="return confirm('Submit and lock this subject? You will not be able to change marks afterwards unless the Vice Principal unlocks it.')">Submit &amp; lock</button>
+    {% endif %}
+    <span class="muted" id="dirty-note"></span>
+  </div>
+  {% endif %}
+</form>
+{% endif %}
+{% if is_manager %}
+<form method="post" action="{{ url_for('toggle_lock', assignment_id=asg.id) }}" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="back" value="{{ request.path }}">
+  <button class="btn small">{{ 'Unlock subject' if asg.locked else 'Lock subject' }}</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+const SCALE = {{ scale | tojson }};
+const META = {{ {'p1': [subject.p1_max, subject.p1_weight], 'p2': [subject.p2_max, subject.p2_weight], 'p3': [subject.p3_max, subject.p3_weight]} | tojson }};
+const PAPERS = {{ papers | list | tojson }};
+function recompute(tr) {
+  const abs = tr.querySelector('.abs');
+  const inputs = tr.querySelectorAll('.mark');
+  let acc = 0, tw = 0, missing = false, any = false, bad = false;
+  inputs.forEach(inp => {
+    inp.disabled = abs.checked || inp.hasAttribute('data-locked');
+    const v = inp.value.trim().replace(',', '.');
+    const [max, w0] = META[inp.dataset.paper];
+    const w = (w0 === null ? 1 : w0);
+    inp.classList.remove('invalid');
+    if (v === '') { missing = true; return; }
+    any = true;
+    const n = Number(v);
+    if (isNaN(n) || n < 0 || n > max) { inp.classList.add('invalid'); bad = true; return; }
+    if (max > 0 && w > 0) { acc += w * n / max; tw += w; }
+  });
+  const scoreCell = tr.querySelector('.score'), gradeCell = tr.querySelector('.grade');
+  gradeCell.className = 'grade';
+  if (abs.checked) { scoreCell.textContent = ''; gradeCell.textContent = 'ABS'; return; }
+  if (!any) { scoreCell.textContent = ''; gradeCell.textContent = ''; return; }
+  if (bad || missing || tw === 0) { scoreCell.textContent = ''; gradeCell.textContent = bad ? '!' : '…'; return; }
+  const score = Math.round(acc / tw * 10000) / 100;
+  scoreCell.textContent = score;
+  const g = SCALE.find(g => score >= g.min_score - 1e-9) || SCALE[SCALE.length - 1];
+  gradeCell.textContent = g.grade;
+  gradeCell.classList.add(g.is_pass ? 'pass' : 'fail');
+}
+document.querySelectorAll('.marks tbody tr').forEach(tr => {
+  tr.querySelectorAll('input').forEach(i => {
+    if (i.disabled) i.setAttribute('data-locked', '');
+    i.addEventListener('input', () => { recompute(tr); window.__dirty = true; const n = document.getElementById('dirty-note'); if (n) n.textContent = 'Unsaved changes'; });
+  });
+  recompute(tr);
+});
+// Enter moves down the column, like a spreadsheet.
+document.querySelectorAll('.marks .mark').forEach(inp => inp.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const col = [...document.querySelectorAll(`.marks .mark[data-paper="${inp.dataset.paper}"]`)];
+  const next = col[col.indexOf(inp) + 1];
+  if (next) next.focus(); else inp.blur();
+}));
+const form = document.getElementById('marks-form');
+if (form) form.addEventListener('submit', () => { window.__dirty = false; });
+window.addEventListener('beforeunload', e => { if (window.__dirty) { e.preventDefault(); e.returnValue = ''; } });
+</script>
+{% endblock %}

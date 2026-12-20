@@ -1,0 +1,118 @@
+{# Building blocks shared by the O Level and A Level PDF templates. #}
+
+{% macro title_block(lh, data, en, fr) %}
+<div class="title">
+  <div class="en">{{ lh.exam_title_en }} {{ lh.academic_year }} — {{ en }}</div>
+  <div class="fr">{{ lh.exam_title_fr }} {{ lh.academic_year }} — {{ fr }}</div>
+  <div class="meta"><b>{{ data.level.name_en|upper }}</b> / <i>{{ data.level.name_fr }}</i>{% if data.class_name %} &nbsp;·&nbsp; Class / <i>Classe</i>: <b>{{ data.class_name }}</b>{% endif %}</div>
+</div>
+{% endmacro %}
+
+{% macro results_table(data, subject_label) %}
+{% if not data.students %}
+  <div class="empty">No students registered for this level yet.</div>
+{% else %}
+<table class="data">
+  <thead>
+    <tr>
+      <th>S/N</th>
+      <th>Candidate No.<span class="fr">N° Candidat</span></th>
+      <th>Matricule / ID</th>
+      <th>Name<span class="fr">Nom et prénom</span></th>
+      {% if not data.class_name %}<th>Class<span class="fr">Classe</span></th>{% endif %}
+      {% for s in data.subjects %}<th>{{ subject_label(s) }}</th>{% endfor %}
+      <th>Papers Passed<span class="fr">Matières réussies</span></th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for st in data.students %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td>{{ st.candidate_no or '' }}</td>
+      <td>{{ st.matricule or '' }}</td>
+      <td class="name">{{ st.name }}</td>
+      {% if not data.class_name %}<td>{{ st.class_name }}</td>{% endif %}
+      {% for s in data.subjects %}{% set gr = st.grades.get(s.id) %}
+        <td class="{{ 'dim' if not gr or gr in ('ABS', 'INC') }}">{{ gr or '—' }}</td>
+      {% endfor %}
+      <td class="strong">{{ st.passed_count if st.sat else '—' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<div class="legend">
+  <b>Subjects / <i>Matières</i>:</b>
+  {% for s in data.subjects %}{% if s.code %}{{ s.code }} = {{ s.name }}{% if not loop.last %}; {% endif %}{% endif %}{% endfor %}
+  &nbsp;·&nbsp; <b>Pass grades / <i>Mentions de réussite</i>:</b> {{ data.scale|selectattr('is_pass')|map(attribute='grade')|join(', ') }}
+  &nbsp;·&nbsp; ABS = Absent &nbsp;·&nbsp; — = not registered / <i>non inscrit</i>{% if data.summary.incomplete_entries %} &nbsp;·&nbsp; INC = incomplete / <i>incomplet</i>{% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro summary_box(data) %}
+<div class="summary">
+  <h4>Summary / <i>Récapitulatif</i></h4>
+  <table>
+    <tr><td>Total students who sat<br><span class="fr">Nombre total de candidats ayant composé</span></td><td class="v">{{ data.summary.sat }}</td></tr>
+    <tr><td>Passed {{ data.threshold }} subjects and above<br><span class="fr">Ayant réussi {{ data.threshold }} matières et plus</span></td>
+        <td class="v">{{ data.summary.passed_plus }} ({{ data.summary.passed_plus_pct }}%)</td></tr>
+  </table>
+</div>
+{% endmacro %}
+
+{% macro signatures(lh) %}
+<table class="sigs"><tr>
+  <td><div class="line">{{ lh.sig_hod }}</div><div class="fr">Signature &amp; date</div></td>
+  <td><div class="line">{{ lh.sig_vp }}</div><div class="fr">Signature &amp; date</div></td>
+  <td><div class="line">{{ lh.sig_principal }}</div><div class="fr">Signature &amp; cachet / <i>stamp</i></div></td>
+</tr></table>
+{% endmacro %}
+
+{% macro stats_table(data) %}
+{% if not data.stats %}
+  <div class="empty">No marks have been entered for this level yet.</div>
+{% else %}
+<table class="data">
+  <thead>
+    <tr>
+      <th rowspan="2">S/N</th>
+      <th rowspan="2">Subject<span class="fr">Matière</span></th>
+      <th rowspan="2">Sat<span class="fr">Présents</span></th>
+      <th rowspan="2">Passed<span class="fr">Réussis</span></th>
+      <th rowspan="2">Failed<span class="fr">Échoués</span></th>
+      <th rowspan="2">Pass Rate (%)<span class="fr">Taux de réussite</span></th>
+      <th rowspan="2">Highest Grade<span class="fr">Meilleure mention</span></th>
+      <th rowspan="2">Lowest Grade<span class="fr">Plus basse mention</span></th>
+      <th colspan="{{ data.grade_order|length }}">Grade distribution / <i>Répartition des mentions</i></th>
+      <th rowspan="2">ABS</th>
+    </tr>
+    <tr>{% for gr in data.grade_order %}<th>{{ gr }}</th>{% endfor %}</tr>
+  </thead>
+  <tbody>
+  {% for r in data.stats %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td class="name">{{ r.subject.name }}</td>
+      <td>{{ r.sat }}</td>
+      <td>{{ r.passed }}</td>
+      <td>{{ r.failed }}</td>
+      <td class="strong">{{ '%.1f'|format(r.pass_rate) }}</td>
+      <td class="strong">{{ r.highest }}</td>
+      <td class="strong">{{ r.lowest }}</td>
+      {% for gr in data.grade_order %}<td>{{ r.dist[gr] }}</td>{% endfor %}
+      <td>{{ r.absent }}</td>
+    </tr>
+  {% endfor %}
+    <tr>
+      <td></td><td class="name strong">TOTAL</td>
+      <td class="strong">{{ data.summary.subject_entries }}</td>
+      <td class="strong">{{ data.summary.subject_passes }}</td>
+      <td class="strong">{{ data.summary.subject_entries - data.summary.subject_passes }}</td>
+      <td class="strong">{{ '%.1f'|format(data.summary.overall_pass_rate) }}</td>
+      <td colspan="{{ 3 + data.grade_order|length }}"></td>
+    </tr>
+  </tbody>
+</table>
+<div class="legend">Grade order / <i>Ordre des mentions</i>: {{ data.grade_order|join(' > ') }} &nbsp;·&nbsp; Pass grades / <i>Mentions de réussite</i>: {{ data.scale|selectattr('is_pass')|map(attribute='grade')|join(', ') }}</div>
+{% endif %}
+{% endmacro %}

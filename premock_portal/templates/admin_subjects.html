@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Subjects{% endblock %}
+{% block content %}
+<h1>Subjects</h1>
+<p class="muted">The subject score is a weighted percentage: each paper's mark is divided by its maximum, multiplied by its weight, and the total is divided by the sum of the weights. Equal weights give every paper the same importance. The code (e.g. MAT) heads the column on the result sheet.</p>
+{% for code, lv in LEVELS.items() %}
+<h2>{{ lv.name_en }} <small class="muted">({{ lv.papers|length }} papers)</small></h2>
+<table class="grid subjects">
+  <thead><tr><th>Order</th><th>Subject</th><th>Code</th>{% for p in lv.papers %}<th>{{ p|upper }} max</th><th>{{ p|upper }} weight</th>{% endfor %}<th></th></tr></thead>
+  <tbody>
+  {% for s in subjects[code] %}
+  <tr>
+    <td><form method="post" id="f{{ s.id }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="update"><input type="hidden" name="subject_id" value="{{ s.id }}"></form><input form="f{{ s.id }}" name="sort_order" value="{{ s.sort_order }}" class="tiny"></td>
+    <td><input form="f{{ s.id }}" name="name" value="{{ s.name }}" required></td>
+    <td><input form="f{{ s.id }}" name="code" value="{{ s.code or '' }}" class="tiny"></td>
+    {% for p in lv.papers %}
+    <td><input form="f{{ s.id }}" name="{{ p }}_max" value="{{ (s[p ~ '_max'] or 100)|string|replace('.0','') }}" class="tiny"></td>
+    <td><input form="f{{ s.id }}" name="{{ p }}_weight" value="{{ (s[p ~ '_weight'] if s[p ~ '_weight'] is not none else 1)|string|replace('.0','') }}" class="tiny"></td>
+    {% endfor %}
+    <td class="nowrap"><button form="f{{ s.id }}" class="btn small">Save</button>
+      <form method="post" class="inline" onsubmit="return confirm('Delete {{ s.name }} and every mark entered for it?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="subject_id" value="{{ s.id }}"><button class="btn small danger">Delete</button></form></td>
+  </tr>
+  {% endfor %}
+  <tr class="add-row">
+    <td><form method="post" id="new{{ code }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add"><input type="hidden" name="level" value="{{ code }}"></form><input form="new{{ code }}" name="sort_order" value="{{ subjects[code]|length }}" class="tiny"></td>
+    <td><input form="new{{ code }}" name="name" placeholder="New {{ code }} Level subject" required></td>
+    <td><input form="new{{ code }}" name="code" class="tiny"></td>
+    {% for p in lv.papers %}<td><input form="new{{ code }}" name="{{ p }}_max" value="100" class="tiny"></td><td><input form="new{{ code }}" name="{{ p }}_weight" value="1" class="tiny"></td>{% endfor %}
+    <td><button form="new{{ code }}" class="btn small primary">Add</button></td>
+  </tr>
+  </tbody>
+</table>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Classes{% endblock %}
+{% block content %}
+<h1>Classes</h1>
+<form method="post" class="card form-row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
+  <label>Class name <input name="name" required placeholder="Form 5 A / Upper Sixth Science"></label>
+  <label>Level <select name="level">{% for code, lv in LEVELS.items() %}<option value="{{ code }}">{{ lv.name_en }}</option>{% endfor %}</select></label>
+  <button class="btn primary">Add class</button>
+</form>
+<table class="grid">
+  <thead><tr><th>Level</th><th>Class</th><th>Students</th><th></th></tr></thead>
+  <tbody>
+  {% for c in classes %}
+  <tr><td><span class="tag lvl-{{ c.level }}">{{ c.level }} Level</span></td><td class="left">{{ c.name }}</td><td>{{ c.student_count }}</td>
+    <td class="nowrap"><a class="btn small" href="{{ url_for('admin_students', class_id=c.id) }}">Students</a>
+    <form method="post" class="inline" onsubmit="return confirm('Delete {{ c.name }} with all its students and their marks?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="class_id" value="{{ c.id }}"><button class="btn small danger">Delete</button></form></td></tr>
+  {% else %}<tr><td colspan="4">No classes yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

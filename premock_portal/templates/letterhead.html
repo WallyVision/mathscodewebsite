@@ -1,0 +1,26 @@
+{# Bilingual school letterhead: English left, logo centre, French right. Expects `lh`. #}
+<table class="lh">
+  <tr>
+    <td class="lh-side lh-en">
+      <div class="lh-rep">{{ lh.republic_en }}</div>
+      <div class="lh-motto">{{ lh.motto_en }}</div>
+      <div class="lh-dash">********</div>
+      <div class="lh-min">{{ lh.ministry_en }}</div>
+      <div class="lh-dash">********</div>
+      <div class="lh-school">{{ lh.school_name_en }}</div>
+      <div class="lh-addr">{{ lh.address_en }}</div>
+    </td>
+    <td class="lh-logo"><img src="{{ lh.logo_url }}" alt=""></td>
+    <td class="lh-side lh-fr">
+      <div class="lh-rep">{{ lh.republic_fr }}</div>
+      <div class="lh-motto">{{ lh.motto_fr }}</div>
+      <div class="lh-dash">********</div>
+      <div class="lh-min">{{ lh.ministry_fr }}</div>
+      <div class="lh-dash">********</div>
+      <div class="lh-school">{{ lh.school_name_fr }}</div>
+      <div class="lh-addr">{{ lh.address_fr }}</div>
+    </td>
+  </tr>
+</table>
+{% if lh.contact_line %}<div class="lh-contact">{{ lh.contact_line }}</div>{% endif %}
+<hr class="lh-rule">

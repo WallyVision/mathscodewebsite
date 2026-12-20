@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Activity log{% endblock %}
+{% block content %}
+<h1>Activity log <small class="muted">latest 300</small></h1>
+<table class="grid">
+  <thead><tr><th>When (UTC)</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
+  <tbody>{% for r in rows %}<tr><td class="nowrap">{{ r.created_at }}</td><td>{{ r.full_name or '—' }}</td><td>{{ r.action }}</td><td class="left">{{ r.detail or '' }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endblock %}

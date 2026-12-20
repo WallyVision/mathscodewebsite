@@ -1,0 +1,13 @@
+{% extends "pdf_base.html" %}
+{# O Level Pre-Mock Result Sheet: letter grades only, never raw paper marks. #}
+{% from "_pdf_macros.html" import title_block, results_table, summary_box, signatures %}
+{% block doc_title %}Pre-Mock O Level Results{% endblock %}
+{% block footer_label %}Pre-Mock O Level Result Sheet{% endblock %}
+{% block body %}
+{{ title_block(lh, data, "Result Sheet", "Fiche de résultats") }}
+{{ results_table(data, subject_label) }}
+<div class="bottom">
+  {{ summary_box(data) }}
+  {{ signatures(lh) }}
+</div>
+{% endblock %}

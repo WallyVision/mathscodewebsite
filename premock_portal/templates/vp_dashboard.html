@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Vice Principal dashboard{% endblock %}
+{% block content %}
+<h1>Vice Principal dashboard</h1>
+
+<section class="cards">
+  {% for code, lv in LEVELS.items() %}
+  {% set s = summaries[code] %}
+  <div class="card stat lvl-border-{{ code }}">
+    <h2>{{ lv.name_en }} <small class="muted"><em>{{ lv.name_fr }}</em></small></h2>
+    <div class="kpis">
+      <div><b>{{ s.registered }}</b><span>registered</span></div>
+      <div><b>{{ s.sat }}</b><span>sat</span></div>
+      <div><b>{{ s.passed_plus }}</b><span>passed {{ s.threshold }}+ subjects</span></div>
+      <div><b>{{ s.passed_plus_pct }}%</b><span>of those who sat</span></div>
+      <div><b>{{ s.overall_pass_rate }}%</b><span>subject pass rate</span></div>
+    </div>
+    {% if s.incomplete_entries %}<p class="warn-text">{{ s.incomplete_entries }} subject entr{{ 'y has' if s.incomplete_entries == 1 else 'ies have' }} a paper missing and {{ 'is' if s.incomplete_entries == 1 else 'are' }} shown as INC.</p>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+<h2>Downloads</h2>
+<p class="muted">Ordinary Level and Advanced Level are exported separately. The result sheet shows letter grades only; raw paper marks are never printed.</p>
+<section class="cards">
+  {% for code, lv in LEVELS.items() %}
+  <div class="card export lvl-border-{{ code }}">
+    <h3>{{ lv.name_en }}</h3>
+    <label>Class
+      <select class="class-filter" data-level="{{ code }}">
+        <option value="">All {{ code }} Level classes</option>
+        {% for c in classes[code] %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+      </select>
+    </label>
+    {% set prefix = 'export_olevel' if code == 'O' else 'export_alevel' %}
+    <div class="export-row">
+      <span class="export-label">Pre-Mock Result Sheet</span>
+      <a class="btn small" data-base="{{ url_for(prefix ~ '_results', fmt='pdf') }}">PDF</a>
+      <a class="btn small" data-base="{{ url_for(prefix ~ '_results', fmt='docx') }}">Word</a>
+      <a class="btn small" data-base="{{ url_for(prefix ~ '_results', fmt='xlsx') }}">Excel</a>
+      <a class="btn small ghost" data-base="{{ url_for('preview', level=code, kind='results') }}">Preview</a>
+    </div>
+    <div class="export-row">
+      <span class="export-label">Subject Statistics Sheet</span>
+      <a class="btn small" data-base="{{ url_for(prefix ~ '_stats', fmt='pdf') }}">PDF</a>
+      <a class="btn small" data-base="{{ url_for(prefix ~ '_stats', fmt='docx') }}">Word</a>
+      <a class="btn small" data-base="{{ url_for(prefix ~ '_stats', fmt='xlsx') }}">Excel</a>
+      <a class="btn small ghost" data-base="{{ url_for('preview', level=code, kind='statistics') }}">Preview</a>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+
+<h2>Submission tracker <small class="muted">{{ locked }} of {{ assignments|length }} subjects submitted</small></h2>
+{% if not assignments %}
+  <div class="card">No subjects are assigned yet. <a href="{{ url_for('admin_assignments') }}">Assign subjects to teachers</a>.</div>
+{% else %}
+<div class="filter-row">
+  <input type="search" id="tracker-search" placeholder="Filter by teacher, class or subject">
+  <label><input type="checkbox" id="only-open"> Only show subjects not yet submitted</label>
+</div>
+<table class="grid" id="tracker">
+  <thead><tr><th>Level</th><th>Class</th><th>Subject</th><th>Teacher</th><th>Progress</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for a in assignments %}
+    <tr data-open="{{ 0 if a.locked else 1 }}">
+      <td><span class="tag lvl-{{ a.level }}">{{ a.level }}</span></td>
+      <td>{{ a.class_name }}</td>
+      <td>{{ a.subject_name }}</td>
+      <td>{{ a.teacher_name or '—' }}</td>
+      <td>{% include "_progress.html" %}</td>
+      <td>{% if a.locked %}<span class="tag ok">Submitted</span>{% else %}<span class="tag warn">Open</span>{% endif %}</td>
+      <td class="nowrap">
+        <a class="btn small ghost" href="{{ url_for('enter_marks', assignment_id=a.id) }}">Marks</a>
+        <form method="post" action="{{ url_for('toggle_lock', assignment_id=a.id) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn small">{{ 'Unlock' if a.locked else 'Lock' }}</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if unassigned %}
+<details class="card"><summary>{{ unassigned|length }}{{ '+' if unassigned|length == 50 }} class/subject pairs have no teacher assigned</summary>
+  <ul class="columns">{% for u in unassigned %}<li>{{ u.class_name }} · {{ u.subject_name }}</li>{% endfor %}</ul>
+  <p class="muted">That is normal if the class does not take the subject. <a href="{{ url_for('admin_assignments') }}">Manage assignments</a>.</p>
+</details>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+function refreshLinks(card) {
+  const sel = card.querySelector('.class-filter');
+  card.querySelectorAll('a[data-base]').forEach(a => {
+    a.href = a.dataset.base + (sel.value ? ('?class_id=' + sel.value) : '');
+  });
+}
+document.querySelectorAll('.card.export').forEach(card => {
+  refreshLinks(card);
+  card.querySelector('.class-filter').addEventListener('change', () => refreshLinks(card));
+});
+const search = document.getElementById('tracker-search'), onlyOpen = document.getElementById('only-open');
+function filterTracker() {
+  const q = (search.value || '').toLowerCase();
+  document.querySelectorAll('#tracker tbody tr').forEach(tr => {
+    const show = tr.textContent.toLowerCase().includes(q) && (!onlyOpen.checked || tr.dataset.open === '1');
+    tr.style.display = show ? '' : 'none';
+  });
+}
+if (search) { search.addEventListener('input', filterTracker); onlyOpen.addEventListener('change', filterTracker); }
+</script>
+{% endblock %}

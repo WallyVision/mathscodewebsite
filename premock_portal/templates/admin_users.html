@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<h1>Users</h1>
+<form method="post" class="card form-row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
+  <label>Username <input name="username" required></label>
+  <label>Full name <input name="full_name" required placeholder="Mr. Tabe John"></label>
+  <label>Role <select name="role">{% for k, v in ROLES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label>Password <input name="password" type="text" minlength="8" required autocomplete="new-password"></label>
+  <button class="btn primary">Add user</button>
+</form>
+<table class="grid">
+  <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Reset password</th><th></th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr class="{{ '' if u.active else 'muted' }}">
+    <td class="left">{{ u.full_name }}</td><td>{{ u.username }}</td><td>{{ ROLES[u.role] }}</td>
+    <td>{{ 'Active' if u.active else 'Inactive' }}</td>
+    <td><form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reset"><input type="hidden" name="user_id" value="{{ u.id }}">
+      <input name="password" type="text" minlength="8" placeholder="new password" required autocomplete="new-password" class="short"><button class="btn small">Set</button></form></td>
+    <td class="nowrap">{% if u.id != current_user.id %}
+      <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="user_id" value="{{ u.id }}"><button class="btn small">{{ 'Deactivate' if u.active else 'Reactivate' }}</button></form>
+      <form method="post" class="inline" onsubmit="return confirm('Delete {{ u.username }}? Their subjects become unassigned; marks are kept.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="user_id" value="{{ u.id }}"><button class="btn small danger">Delete</button></form>
+    {% else %}<span class="muted">you</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
