@@ -137,7 +137,7 @@ def _letterhead(ws, lh, widths):
 def _title(ws, row, ncols, lh, data, en, fr):
     _merge_text(ws, row, 1, ncols, f"{lh['exam_title_en']} {lh['academic_year']} — {en}".upper(), _font(13, bold=True), height=18)
     _merge_text(ws, row + 1, 1, ncols, f"{lh['exam_title_fr']} {lh['academic_year']} — {fr}", _font(11, italic=True), height=16)
-    meta = f"{data['level']['name_en'].upper()} / {data['level']['name_fr']}"
+    meta = data["level"]["name_en"].upper()
     if data["class_name"]:
         meta += f"   ·   Class / Classe: {data['class_name']}"
     _merge_text(ws, row + 2, 1, ncols, meta, _font(10, bold=True), height=15)
@@ -266,7 +266,7 @@ def build_results(data, lh, generated):
     row = _summary(ws, row, data, max(name_index + 2, min(ncols, 6)))
     _signatures(ws, row, lh, ncols)
 
-    ws.freeze_panes = ws.cell(row=header_row + 1, column=name_index + 2)
+    ws.freeze_panes = f"{get_column_letter(name_index + 2)}{header_row + 1}"
     _page_setup(ws, header_row, generated, f"Pre-Mock {data['level']['code']} Level Result Sheet")
     return _to_bytes(wb)
 
@@ -324,6 +324,6 @@ def build_statistics(data, lh, generated):
     row = _summary(ws, row, data, min(ncols, 6))
     _signatures(ws, row, lh, ncols)
 
-    ws.freeze_panes = ws.cell(row=header_row + 1, column=3)
+    ws.freeze_panes = f"C{header_row + 1}"
     _page_setup(ws, header_row, generated, f"Pre-Mock {data['level']['code']} Level Subject Statistics")
     return _to_bytes(wb)

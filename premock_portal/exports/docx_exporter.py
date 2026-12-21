@@ -175,8 +175,6 @@ def _title(doc, lh, data, en, fr):
     _para(doc, f"{lh['exam_title_fr']} {lh['academic_year']} — {fr}", 11, italic=True)
     p = _para(doc, "", 10, space_after=6)
     _set_font(p.add_run(data["level"]["name_en"].upper()), 10, bold=True)
-    _set_font(p.add_run(" / "), 10)
-    _set_font(p.add_run(data["level"]["name_fr"]), 10, italic=True)
     if data["class_name"]:
         _set_font(p.add_run("   ·   Class / "), 10)
         _set_font(p.add_run("Classe"), 10, italic=True)

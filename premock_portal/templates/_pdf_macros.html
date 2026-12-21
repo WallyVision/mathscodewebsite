@@ -4,7 +4,7 @@
 <div class="title">
   <div class="en">{{ lh.exam_title_en }} {{ lh.academic_year }} — {{ en }}</div>
   <div class="fr">{{ lh.exam_title_fr }} {{ lh.academic_year }} — {{ fr }}</div>
-  <div class="meta"><b>{{ data.level.name_en|upper }}</b> / <i>{{ data.level.name_fr }}</i>{% if data.class_name %} &nbsp;·&nbsp; Class / <i>Classe</i>: <b>{{ data.class_name }}</b>{% endif %}</div>
+  <div class="meta"><b>{{ data.level.name_en|upper }}</b>{% if data.class_name %} &nbsp;·&nbsp; Class / <i>Classe</i>: <b>{{ data.class_name }}</b>{% endif %}</div>
 </div>
 {% endmacro %}
 
