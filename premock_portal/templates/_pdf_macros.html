@@ -19,7 +19,6 @@
       {% if data.show_candidate %}<th>Candidate No.<span class="fr">N° Candidat</span></th>{% endif %}
       <th>Matricule / ID</th>
       <th>Name<span class="fr">Nom et prénom</span></th>
-      {% if not data.class_name %}<th>Class<span class="fr">Classe</span></th>{% endif %}
       {% for s in data.subjects %}<th>{{ subject_label(s) }}</th>{% endfor %}
       <th>Papers Passed<span class="fr">Matières réussies</span></th>
     </tr>
@@ -31,7 +30,6 @@
       {% if data.show_candidate %}<td>{{ st.candidate_no or '' }}</td>{% endif %}
       <td>{{ st.matricule or '' }}</td>
       <td class="name">{{ st.name }}</td>
-      {% if not data.class_name %}<td>{{ st.class_name }}</td>{% endif %}
       {% for s in data.subjects %}{% set gr = st.grades.get(s.id) %}
         <td class="{{ 'dim' if not gr or gr in ('ABS', 'INC') }}">{{ '—' if gr is none else gr }}</td>
       {% endfor %}

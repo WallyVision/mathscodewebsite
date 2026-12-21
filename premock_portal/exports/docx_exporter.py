@@ -277,7 +277,6 @@ def _to_bytes(doc):
 def build_results(data, lh, generated):
     doc, usable = _new_document(lh, generated, f"Pre-Mock {data['level']['code']} Level Result Sheet")
     _title(doc, lh, data, "Result Sheet", "Fiche de résultats")
-    show_class = not data["class_name"]
 
     if not data["students"]:
         _para(doc, "No students registered for this level yet.", 10, italic=True)
@@ -291,8 +290,6 @@ def build_results(data, lh, generated):
             ("Name\nNom et prénom", lambda st: st["name"], 60),
         ]
         name_index = len(cols) - 1
-        if show_class:
-            cols.append(("Class\nClasse", lambda st: st["class_name"], 19))
         headers = [c[0] for c in cols] + [subject_label(s) for s in data["subjects"]] + ["Papers Passed\nMatières réussies"]
         rows = []
         for i, st in enumerate(data["students"], start=1):

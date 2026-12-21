@@ -631,6 +631,14 @@ def admin_students(class_id):
                      name, _sex(request.form.get("sex")), class_id),
                 )
                 flash(f"{name} added.", "success")
+        elif action == "move":
+            sid = request.form.get("student_id", type=int)
+            target = query("SELECT * FROM classes WHERE id = ? AND level = ?", (request.form.get("to_class", type=int), klass["level"]), one=True)
+            student = query("SELECT * FROM students WHERE id = ? AND class_id = ?", (sid, class_id), one=True)
+            if target and student:
+                execute("UPDATE students SET class_id = ? WHERE id = ?", (target["id"], sid))
+                audit(g.user["id"], "move_student", f"{student['name']}: {klass['name']} -> {target['name']}")
+                flash(f"{student['name']} moved to {target['name']}. Their marks are kept.", "success")
         elif action == "update":
             sid = request.form.get("student_id", type=int)
             name = request.form.get("name", "").strip()
@@ -650,14 +658,18 @@ def admin_students(class_id):
             upload = request.files.get("csv_file")
             if upload and upload.filename:
                 text = upload.read().decode("utf-8-sig", errors="replace")
-            added, skipped = _import_students(text, class_id)
+            added, skipped, conflicts = _import_students(text, class_id)
+            for c in conflicts:
+                flash(f"Not imported: {c}. A student can only be in one class. "
+                      "If they belong here, move them from that class's Students page.", "error")
             if skipped:
                 flash(f"{skipped} line(s) skipped: the student is already in this class.", "info")
             audit(g.user["id"], "import_students", f"class {class_id}: {added}")
             flash(f"{added} student(s) imported.", "success" if added else "error")
         return redirect(url_for("admin_students", class_id=class_id))
     students = query("SELECT * FROM students WHERE class_id = ? ORDER BY candidate_no, name", (class_id,))
-    return render_template("admin_students.html", klass=klass, students=students)
+    other_classes = query("SELECT * FROM classes WHERE level = ? AND id != ? ORDER BY name", (klass["level"], class_id))
+    return render_template("admin_students.html", klass=klass, students=students, other_classes=other_classes)
 
 
 def _sex(value):
@@ -688,6 +700,17 @@ def _import_students(text, class_id):
     if "name" in found:
         cols, rows = found, rows[1:]
     conn = get_db()
+    # Unique IDs already used in another class at the same level: one
+    # student must not appear twice on the level's result sheet.
+    elsewhere = {
+        r["matricule"]: r["class_name"]
+        for r in conn.execute(
+            "SELECT s.matricule, c.name AS class_name FROM students s JOIN classes c ON c.id = s.class_id "
+            "WHERE c.level = (SELECT level FROM classes WHERE id = ?) AND s.class_id != ? AND s.matricule IS NOT NULL",
+            (class_id, class_id),
+        )
+    }
+    conflicts = []
     existing = conn.execute("SELECT matricule, name FROM students WHERE class_id = ?", (class_id,)).fetchall()
     known_ids = {r["matricule"] for r in existing if r["matricule"]}
     known_names = {r["name"].upper() for r in existing}
@@ -708,6 +731,9 @@ def _import_students(text, class_id):
         if (mat and mat in known_ids) or (not mat and name.upper() in known_names):
             skipped += 1
             continue
+        if mat and mat in elsewhere:
+            conflicts.append(f"{name} ({mat}) is already in {elsewhere[mat]}")
+            continue
         conn.execute(
             "INSERT INTO students (candidate_no, matricule, name, sex, class_id) VALUES (?, ?, ?, ?, ?)",
             (cand or None, mat or None, name, _sex(sex), class_id),
@@ -716,7 +742,7 @@ def _import_students(text, class_id):
         known_names.add(name.upper())
         added += 1
     conn.commit()
-    return added, skipped
+    return added, skipped, conflicts
 
 
 # --------------------------------------------------------------------------

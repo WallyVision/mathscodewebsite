@@ -227,8 +227,6 @@ def build_results(data, lh, generated):
         ("Name", "Nom et prénom", lambda st: st["name"], 44, True),
     ]
     name_index = len(cols) - 1
-    if not data["class_name"]:
-        cols.append(("Class", "Classe", lambda st: st["class_name"], 16, False))
     fixed = len(cols)
     headers = [(c[0], c[1]) for c in cols] + [(subject_label(s), "") for s in data["subjects"]]
     headers.append(("Papers Passed", "Matières réussies"))

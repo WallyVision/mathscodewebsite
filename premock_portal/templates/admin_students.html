@@ -30,7 +30,9 @@
     <td>{{ loop.index }}</td>
     <td><form method="post" class="inline-edit"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="update"><input type="hidden" name="student_id" value="{{ s.id }}">
       <input name="candidate_no" value="{{ s.candidate_no or '' }}" class="short"><input name="matricule" value="{{ s.matricule or '' }}" class="short"><input name="name" value="{{ s.name }}" required><select name="sex"><option value=""></option>{% for x in ('M', 'F') %}<option {{ 'selected' if s.sex == x }}>{{ x }}</option>{% endfor %}</select><button class="btn small">Save</button></form></td>
-    <td><form method="post" class="inline" onsubmit="return confirm('Remove {{ s.name }} and their marks?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="student_id" value="{{ s.id }}"><button class="btn small danger">Remove</button></form></td>
+    <td class="nowrap">{% if other_classes %}<form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="move"><input type="hidden" name="student_id" value="{{ s.id }}">
+      <select name="to_class" onchange="if (this.value && confirm('Move {{ s.name }} to ' + this.options[this.selectedIndex].text + '?')) this.form.submit(); else this.value = '';"><option value="">Move to…</option>{% for c in other_classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></form>{% endif %}
+      <form method="post" class="inline" onsubmit="return confirm('Remove {{ s.name }} and their marks?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="student_id" value="{{ s.id }}"><button class="btn small danger">Remove</button></form></td>
   </tr>
   {% else %}<tr><td colspan="3">No students yet.</td></tr>{% endfor %}
   </tbody>

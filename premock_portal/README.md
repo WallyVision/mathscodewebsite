@@ -48,6 +48,9 @@ in **PDF**, **Word (.docx)** and **Excel (.xlsx)**. O Level and A Level are alwa
   (e.g. `Unique ID, Full name, Sex`, the layout of the school's grade sheets); without one, lines are read as
   `Candidate No, Matricule, Name, Sex`. Students already in the class are skipped, so re-importing is safe.
   The Candidate No. column is left off the sheets until at least one student has a candidate number.
+  A Unique ID already used in another class at the same level is refused, so nobody appears twice on a
+  level's result sheet; a student can be moved to another class from the Students page, marks included.
+  The exported result sheets list all of a level's students in one alphabetical list, without a Class column.
 
 ## How scores are worked out
 
