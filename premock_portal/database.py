@@ -109,8 +109,9 @@ DEFAULT_GRADE_SCALES = {
 STANDARD_SUBJECTS = {
     "O": [
         ("English Language", "ENG"), ("French", "FRE"), ("Mathematics", "MAT"), ("Additional Mathematics", "AMA"),
-        ("Physics", "PHY"), ("Chemistry", "CHE"), ("Biology", "BIO"), ("Computer Science", "CSC"),
-        ("Geography", "GEO"), ("History", "HIS"), ("Economics", "ECO"), ("Literature in English", "LIT"),
+        ("Physics", "PHY"), ("Chemistry", "CHE"), ("Biology", "BIO"), ("Human Biology", "HBI"),
+        ("Computer Science", "CSC"), ("Geography", "GEO"), ("History", "HIS"), ("Economics", "ECO"),
+        ("Literature in English", "LIT"), ("Citizenship", "CIT"),
     ],
     "A": [
         ("Pure Mathematics with Mechanics", "PMM"), ("Pure Mathematics with Statistics", "PMS"),
