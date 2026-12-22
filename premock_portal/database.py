@@ -134,9 +134,7 @@ STANDARD_SUBJECTS = {
 # Default paper setup for new subjects: (max, weight) per paper.
 # O Level: Paper 1 out of 50 counts 40%, Paper 2 out of 100 counts 60%.
 DEFAULT_PAPERS = {
-    # p3 is used only by O Level subjects set to 3 papers; its weight starts
-    # at 0 so that it counts for nothing until the VP sets it.
-    "O": {"p1": (50, 40), "p2": (100, 60), "p3": (100, 0)},
+    "O": {"p1": (50, 40), "p2": (100, 60)},
     "A": {"p1": (100, 1), "p2": (100, 1), "p3": (100, 1)},
 }
 

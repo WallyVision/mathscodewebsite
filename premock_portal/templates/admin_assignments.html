@@ -16,7 +16,7 @@ Each teacher can then enter only their own papers; the platform combines them in
   <fieldset class="checks papers-pick"><legend>Papers this teacher marks</legend>
     <label><input type="checkbox" name="paper" value="p1"> Paper 1</label>
     <label><input type="checkbox" name="paper" value="p2"> Paper 2</label>
-    <label><input type="checkbox" name="paper" value="p3"> Paper 3</label>
+    <label class="p3-pick"><input type="checkbox" name="paper" value="p3"> Paper 3 (A Level)</label>
     <span class="muted">Tick none for the whole subject (every paper).</span>
   </fieldset>
   <button class="btn primary">Assign</button>
@@ -48,6 +48,14 @@ function syncSubjects() {
   });
 }
 if (cls) { cls.addEventListener('change', syncSubjects); syncSubjects(); }
+function syncP3() {
+  const opt = cls && cls.options[cls.selectedIndex], p3 = document.querySelector('.p3-pick');
+  if (!opt || !p3) return;
+  const show = opt.dataset.level === 'A';
+  p3.style.display = show ? '' : 'none';
+  if (!show) p3.querySelector('input').checked = false;
+}
+if (cls) { cls.addEventListener('change', syncP3); syncP3(); }
 document.getElementById('tick-all')?.addEventListener('click', e => {
   e.preventDefault();
   document.querySelectorAll('#asg-subjects label').forEach(l => { if (l.style.display !== 'none') l.querySelector('input').checked = true; });

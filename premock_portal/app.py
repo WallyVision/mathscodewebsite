@@ -1070,7 +1070,7 @@ def _subject_form(level):
     vals = {"name": request.form.get("name", "").strip(), "code": request.form.get("code", "").strip() or None}
     vals["sort_order"] = int(to_float(request.form.get("sort_order"), 0))
     count = int(to_float(request.form.get("paper_count"), len(papers_for(level))))
-    vals["paper_count"] = count if count in (2, 3) else len(papers_for(level))
+    vals["paper_count"] = count if level == "A" and count in (2, 3) else len(papers_for(level))
     for p in ("p1", "p2", "p3"):
         dmax, dweight = DEFAULT_PAPERS[level].get(p, (100, 1))
         vals[f"{p}_max"] = to_float(request.form.get(f"{p}_max"), dmax)
@@ -1154,7 +1154,7 @@ def admin_subjects():
                 abort(400)
             require_level(level)
             vals = {}
-            for p in ("p1", "p2", "p3"):
+            for p in papers_for(level):
                 mx, w = to_float(request.form.get(f"{p}_max")), to_float(request.form.get(f"{p}_weight"))
                 if mx is None or mx <= 0 or w is None or w < 0:
                     flash("Maximum marks must be above 0 and weights cannot be negative.", "error")
@@ -1166,7 +1166,7 @@ def admin_subjects():
             ).rowcount
             get_db().commit()
             audit(g.user["id"], "papers_all", f"{level}: {vals}")
-            flash(f"Paper settings applied to all {n} {level} Level subjects (P3 is used only by subjects set to 3 papers).", "success")
+            flash(f"Paper settings applied to all {n} {level} Level subjects.", "success")
         elif action == "all_classes":
             level = request.form.get("level", "")
             if level not in LEVELS:

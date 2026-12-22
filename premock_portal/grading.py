@@ -25,10 +25,12 @@ def papers_for(level):
 
 
 def subject_papers(subject):
-    """The papers of one subject: its own paper_count (2 or 3) when set,
-    otherwise the level's usual number."""
+    """The papers of one subject. O Level: always P1-P2. A Level: its own
+    paper_count (2 or 3) when set, otherwise all three."""
+    if subject["level"] == "O":
+        return papers_for("O")  # O Level always has Paper 1 and Paper 2
     count = subject["paper_count"] if "paper_count" in subject.keys() else None
-    if count in (1, 2, 3):
+    if count in (2, 3):
         return ("p1", "p2", "p3")[:count]
     return papers_for(subject["level"])
 
