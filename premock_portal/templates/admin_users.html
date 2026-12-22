@@ -10,11 +10,30 @@
   <label>Password <input name="password" type="text" minlength="8" required autocomplete="new-password"></label>
   <button class="btn primary">Add user</button>
 </form>
+<form method="post" id="sheet-form" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="login_sheet">
+  <h3>Download a login sheet (PDF)</h3>
+  <p class="muted">Tick the users in the table below (all teachers are ticked to start with). The sheet lists each person's name, username and assigned subjects.
+  Passwords cannot be read back from the system, so if you include passwords, <b>each ticked user gets a new password</b>, printed on the sheet;
+  their old password stops working, and they must choose their own at first sign-in.</p>
+  <div class="form-row">
+    <label class="check"><input type="checkbox" name="with_passwords" value="1" checked> Include new passwords</label>
+    <label>Layout
+      <select name="layout">
+        <option value="slips">One slip per person (send each marker only their own)</option>
+        <option value="list">One list of everyone</option>
+      </select>
+    </label>
+    <button class="btn primary" onclick="return !this.form.with_passwords.checked || confirm('Give every ticked user a new password and download the sheet? Their current passwords will stop working.')">Download login sheet</button>
+  </div>
+  <p class="muted">A list with everyone's password lets any marker sign in as another and change their marks. Safer: send each marker their own slip privately.</p>
+</form>
 <table class="grid">
-  <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Reset password</th><th></th></tr></thead>
+  <thead><tr><th><input type="checkbox" id="tick-all-users" title="Tick all"></th><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Reset password</th><th></th></tr></thead>
   <tbody>
   {% for u in users %}
   <tr class="{{ '' if u.active else 'muted' }}">
+    <td>{% if u.id != current_user.id %}<input type="checkbox" name="sheet_user" value="{{ u.id }}" form="sheet-form" {{ 'checked' if u.role == 'teacher' and u.active }}>{% endif %}</td>
     <td class="left">{{ u.full_name }}</td><td>{{ u.username }}</td><td>{{ ROLES[u.role] }}</td>
     <td>{{ 'Active' if u.active else 'Inactive' }}</td>
     <td><form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reset"><input type="hidden" name="user_id" value="{{ u.id }}">
@@ -27,4 +46,11 @@
   {% endfor %}
   </tbody>
 </table>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('tick-all-users')?.addEventListener('change', e => {
+  document.querySelectorAll('input[name=sheet_user]').forEach(c => { c.checked = e.target.checked; });
+});
+</script>
 {% endblock %}

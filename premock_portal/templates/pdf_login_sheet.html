@@ -1,0 +1,63 @@
+{% extends "pdf_base.html" %}
+{# Logins for the pre-mock markers: list or one cut-out slip per person. #}
+{% block orientation %}portrait{% endblock %}
+{% block doc_title %}Pre-Mock Marker Logins{% endblock %}
+{% block footer_label %}Pre-Mock marker logins{% endblock %}
+{% block body %}
+<style>
+  .slip { border: 1px dashed #555; padding: 8px 12px; margin-bottom: 10px; page-break-inside: avoid; }
+  .slip h3 { margin: 0 0 4px; font-size: 11.5pt; }
+  .slip table { border-collapse: collapse; }
+  .slip td { padding: 1.5px 8px 1.5px 0; vertical-align: top; font-size: 10pt; }
+  .slip td.k { color: #444; white-space: nowrap; }
+  .mono { font-family: "DejaVu Sans Mono", "Liberation Mono", monospace; font-weight: bold; font-size: 11pt; letter-spacing: .5px; }
+  .howto { border: 1px solid #000; padding: 6px 10px; margin: 4px 0 10px; font-size: 9.5pt; }
+  .howto ol { margin: 3px 0 0 16px; padding: 0; }
+  table.data td.subjects { text-align: left; font-size: 8.5pt; }
+</style>
+<div class="title">
+  <div class="en">{{ lh.exam_title_en }} {{ lh.academic_year }} — MARKER LOGINS</div>
+  <div class="fr">{{ lh.exam_title_fr }} {{ lh.academic_year }} — Identifiants des correcteurs</div>
+</div>
+<div class="howto">
+  <b>How to enter marks / <i>Comment saisir les notes</i></b>
+  <ol>
+    <li>Open <b>{{ data.site }}</b> and sign in with your username{% if data.with_passwords %} and password{% endif %}.</li>
+    {% if data.with_passwords %}<li>Choose your own new password when asked. The password below stops working after that.</li>{% endif %}
+    <li>Click <b>Enter marks</b> for each subject, type Paper 1 and Paper 2 marks, press <b>Save marks</b>. When finished, press <b>Submit &amp; lock</b>.</li>
+  </ol>
+</div>
+
+{% if data.layout == 'slips' %}
+  {% for u in data.users %}
+  <div class="slip">
+    <h3>{{ u.full_name }}</h3>
+    <table>
+      <tr><td class="k">Website</td><td>{{ data.site }}</td></tr>
+      <tr><td class="k">Username</td><td class="mono">{{ u.username }}</td></tr>
+      {% if data.with_passwords %}<tr><td class="k">Password</td><td class="mono">{{ u.password }}</td></tr>{% endif %}
+      <tr><td class="k">Subjects</td><td>{{ u.subjects|join('; ') if u.subjects else 'None assigned yet' }}</td></tr>
+    </table>
+  </div>
+  {% endfor %}
+{% else %}
+<table class="data">
+  <thead><tr>
+    <th>S/N</th><th>Name<span class="fr">Nom</span></th><th>Username<span class="fr">Identifiant</span></th>
+    {% if data.with_passwords %}<th>Password<span class="fr">Mot de passe</span></th>{% endif %}
+    <th>Assigned subjects<span class="fr">Matières attribuées</span></th>
+  </tr></thead>
+  <tbody>
+  {% for u in data.users %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td class="name">{{ u.full_name }}</td>
+      <td class="mono">{{ u.username }}</td>
+      {% if data.with_passwords %}<td class="mono">{{ u.password }}</td>{% endif %}
+      <td class="subjects">{{ u.subjects|join('; ') if u.subjects else '—' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

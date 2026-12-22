@@ -257,6 +257,10 @@ def init_db(app):
         student_cols = {r[1] for r in conn.execute("PRAGMA table_info(students)")}
         if "sex" not in student_cols:
             conn.execute("ALTER TABLE students ADD COLUMN sex TEXT")
+        user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        if "must_change" not in user_cols:
+            # 1 = the password was handed out on a login sheet; ask for a new one at sign-in.
+            conn.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")
         for level, scale in DEFAULT_GRADE_SCALES.items():
             has_any = conn.execute("SELECT 1 FROM grade_scale WHERE level = ?", (level,)).fetchone()
             if not has_any:

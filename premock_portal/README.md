@@ -43,6 +43,10 @@ in **PDF**, **Word (.docx)** and **Excel (.xlsx)**. O Level and A Level are alwa
 - **Letterhead page:** edit the French and English lines, academic year, telephone, exam title and signature labels; upload a logo.
   The defaults are set for Lycée Bilingue de Nyom II / G.B.H School Nyom II, with its crest in `static/logo.png`.
   In Excel the letterhead is drawn as one picture so it keeps its layout whatever the number of columns.
+- **Login sheet (PDF)** on the Users page, for the markers' WhatsApp group: name, username and assigned subjects,
+  as one list or one cut-out slip per person. Passwords are stored only as hashes and cannot be read back, so
+  "Include new passwords" gives each ticked user a fresh password, printed on the sheet (saved only once the PDF
+  is made). A user with a handed-out password (from the sheet, or set by the VP) must choose their own at first sign-in.
 - **Activity log** of logins, saves, locks, exports and settings changes.
 - Import a class list by pasting or uploading CSV. With a header row the columns are found by name
   (e.g. `Unique ID, Full name, Sex`, the layout of the school's grade sheets); without one, lines are read as
@@ -90,8 +94,9 @@ flask --app app create-user jdoe "Mr. John Doe" --role teacher   # prompts for t
 ## Deploy on Railway
 
 1. Create a new service from this GitHub repository and set **Root Directory** to `premock_portal`.
-2. In the service settings choose the **Nixpacks** builder, so `nixpacks.toml` installs the Pango
-   libraries and fonts WeasyPrint needs. (The `Procfile` gives the same start command for other builders.)
+2. Railway builds with the `Dockerfile` in that folder (Settings → Build → Builder: **Dockerfile**). It installs
+   the Pango libraries and fonts WeasyPrint needs for PDF export; without them Word and Excel work but PDF does not.
+   (`nixpacks.toml` and the `Procfile` remain for the Nixpacks builder.)
 3. Add a **Volume** mounted at `/app/data`.
 4. Set these variables:
 

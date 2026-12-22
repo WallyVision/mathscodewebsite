@@ -56,6 +56,11 @@ from grading import (
 
 app = Flask(__name__)
 app.config.from_object(Config)
+# Railway serves the app behind its proxy: trust its X-Forwarded-Proto/Host
+# so links printed on sheets use the public https address.
+from werkzeug.middleware.proxy_fix import ProxyFix  # noqa: E402
+
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 app.teardown_appcontext(close_db)
 init_db(app)
 
@@ -76,6 +81,14 @@ def load_user_and_check_csrf():
             session.clear()
         else:
             g.user = user
+    if (
+        g.user is not None
+        and g.user["must_change"]
+        and request.endpoint not in ("change_password", "logout", "static", "logo", "healthz")
+    ):
+        flash("Please choose your own password before you continue. "
+              "The password on the login sheet stops working once you change it.", "info")
+        return redirect(url_for("change_password"))
     if request.method == "POST":
         sent = request.form.get("csrf_token", "")
         expected = session.get("csrf_token", "")
@@ -245,8 +258,10 @@ def change_password():
             flash("The new password must have at least 8 characters.", "error")
         elif new != confirm:
             flash("The two new passwords do not match.", "error")
+        elif new == current:
+            flash("Choose a password different from your current one.", "error")
         else:
-            execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(new), g.user["id"]))
+            execute("UPDATE users SET password_hash = ?, must_change = 0 WHERE id = ?", (generate_password_hash(new), g.user["id"]))
             audit(g.user["id"], "change_password")
             flash("Password changed.", "success")
             return redirect(url_for("index"))
@@ -474,7 +489,13 @@ def _export(level, kind, fmt, pdf_template):
     if fmt == "pdf":
         from exports.pdf_exporter import render_pdf
 
-        content = render_pdf(pdf_template, data=data, lh=lh, generated=generated)
+        try:
+            content = render_pdf(pdf_template, data=data, lh=lh, generated=generated)
+        except OSError:
+            app.logger.exception("PDF export failed")
+            flash("The PDF could not be made because the server is missing its PDF libraries. "
+                  "Word and Excel still work. See the README section on deploying with the Dockerfile.", "error")
+            return redirect(url_for("vp_dashboard"))
     elif fmt == "xlsx":
         from exports import excel_exporter
 
@@ -522,12 +543,73 @@ def export_alevel_stats(fmt):
 # --------------------------------------------------------------------------
 # Management: users
 # --------------------------------------------------------------------------
+PASSWORD_LETTERS = "abcdefghjkmnpqrstuvwxyz"  # no i, l, o: easy to read off a phone
+
+
+def _new_password():
+    return "".join(secrets.choice(PASSWORD_LETTERS) for _ in range(4)) + "-" + "".join(secrets.choice("23456789") for _ in range(4))
+
+
+def _login_sheet(user_ids, layout, with_passwords):
+    """PDF of logins: name, username, assigned subjects and, if asked,
+    a fresh password for each user (the old one stops working)."""
+    from exports.pdf_exporter import render_pdf
+
+    marks = ",".join("?" * len(user_ids))
+    users = [dict(u) for u in query(f"SELECT * FROM users WHERE id IN ({marks}) ORDER BY full_name", user_ids)]
+    for u in users:
+        u["subjects"] = [
+            f"{r['subject_name']} ({r['class_name']})"
+            for r in query(
+                "SELECT s.name AS subject_name, c.name AS class_name FROM assignments a "
+                "JOIN subjects s ON s.id = a.subject_id JOIN classes c ON c.id = a.class_id "
+                "WHERE a.teacher_id = ? ORDER BY c.level DESC, c.name, s.sort_order, s.name",
+                (u["id"],),
+            )
+        ]
+        u["password"] = _new_password() if with_passwords else None
+    pdf = render_pdf(
+        "pdf_login_sheet.html",
+        data={"users": users, "layout": layout, "with_passwords": with_passwords, "site": request.host_url.rstrip("/")},
+        lh=letterhead(),
+        generated=datetime.now().strftime("%d/%m/%Y %H:%M"),
+    )
+    # Save the new passwords only once the PDF exists, so nobody is left
+    # with a password that was never printed.
+    if with_passwords:
+        conn = get_db()
+        for u in users:
+            conn.execute(
+                "UPDATE users SET password_hash = ?, must_change = 1 WHERE id = ?",
+                (generate_password_hash(u["password"]), u["id"]),
+            )
+        conn.commit()
+        audit(g.user["id"], "login_sheet", f"new passwords for {len(users)} user(s)")
+    return pdf
+
+
 @app.route("/admin/users", methods=["GET", "POST"])
 @manager_required
 def admin_users():
     if request.method == "POST":
         action = request.form.get("action")
         uid = request.form.get("user_id", type=int)
+        if action == "login_sheet":
+            ids = [i for i in request.form.getlist("sheet_user", type=int) if i != g.user["id"]]
+            if not ids:
+                flash("Tick at least one user for the login sheet.", "error")
+                return redirect(url_for("admin_users"))
+            with_passwords = request.form.get("with_passwords") == "1"
+            layout = "slips" if request.form.get("layout") == "slips" else "list"
+            try:
+                pdf = _login_sheet(ids, layout, with_passwords)
+            except OSError:
+                app.logger.exception("Login sheet PDF failed")
+                flash("The PDF could not be made because the server is missing its PDF libraries.", "error")
+                return redirect(url_for("admin_users"))
+            stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+            return send_file(io.BytesIO(pdf), mimetype="application/pdf", as_attachment=True,
+                             download_name=f"PreMock_Marker_Logins_{stamp}.pdf")
         if action == "add":
             username = request.form.get("username", "").strip()
             full_name = request.form.get("full_name", "").strip()
@@ -557,7 +639,8 @@ def admin_users():
                 if len(password) < 8:
                     flash("The new password must have at least 8 characters.", "error")
                 else:
-                    execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(password), uid))
+                    execute("UPDATE users SET password_hash = ?, must_change = ? WHERE id = ?",
+                            (generate_password_hash(password), 0 if uid == g.user["id"] else 1, uid))
                     audit(g.user["id"], "reset_password", target["username"])
                     flash(f"Password reset for {target['username']}.", "success")
             elif action == "toggle":
