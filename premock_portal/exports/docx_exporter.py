@@ -11,6 +11,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Mm, Pt, RGBColor
 
+from database import footer_text
 from grading import subject_label
 
 SERIF = "Times New Roman"
@@ -163,7 +164,7 @@ def _new_document(lh, generated, footer_label):
     footer.is_linked_to_previous = False
     fp = footer.paragraphs[0]
     fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    _set_font(fp.add_run(f"{lh['school_name_en']} · {footer_label} · Generated {generated} · Page "), 8)
+    _set_font(fp.add_run(f"{footer_text(lh, footer_label)}   Page "), 8)
     _field(fp, "PAGE")
     _set_font(fp.add_run(" of "), 8)
     _field(fp, "NUMPAGES")

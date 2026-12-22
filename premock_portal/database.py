@@ -145,6 +145,8 @@ DEFAULT_SETTINGS = {
     "registration_en": "REGISTER 5LC1GSFD100673113",
     "address_en": "PO Box 5433, NYOM II, YAOUNDE",
     "phone": "",
+    "footer_name": "GBHS NYOM II",
+    "footer_credit": "Developed at WallyvisionLab",
     "contact_line": "",
     "academic_year": "2026/2027",
     "exam_title_en": "PRE-MOCK EXAMINATION",
@@ -169,6 +171,13 @@ OLD_PLACEHOLDERS = {
     "address_fr": "B.P. 000, Ville",
     "contact_line": "Tel: +237 000 000 000  |  Email: school@example.com",
 }
+
+
+def footer_text(values, label):
+    """Footer of every exported page, e.g.
+    'GBHS NYOM II. Pre-Mock O Level Result Sheet. Developed at WallyvisionLab.'"""
+    parts = [values.get("footer_name") or values.get("school_name_en"), label, values.get("footer_credit")]
+    return " ".join(p.strip().rstrip(".") + "." for p in parts if p and p.strip())
 
 
 def letterhead_lines(values):

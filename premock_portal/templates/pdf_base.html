@@ -7,8 +7,7 @@
   @page {
     size: A4 {% block orientation %}landscape{% endblock %};
     margin: 11mm 10mm 14mm 10mm;
-    @bottom-left { content: "{{ lh.school_name_en|replace('"', "'") }} · {% block footer_label %}{% endblock %}"; font-size: 7.5pt; color: #555; }
-    @bottom-center { content: "Generated {{ generated }}"; font-size: 7.5pt; color: #555; }
+    @bottom-left { content: "{{ footer_text(lh, self.footer_label())|replace('"', "'") }}"; font-size: 7.5pt; color: #555; }
     @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 7.5pt; color: #555; }
   }
   body { font-family: "Times New Roman", "Liberation Serif", "DejaVu Serif", serif; font-size: 9.5pt; color: #000; margin: 0; }

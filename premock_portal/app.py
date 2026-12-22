@@ -37,6 +37,7 @@ from database import (
     get_settings,
     init_db,
     letterhead_lines,
+    footer_text,
     query,
     set_setting,
     DEFAULT_SETTINGS,
@@ -111,6 +112,7 @@ def inject_globals():
         "LEVELS": LEVELS,
         "is_manager": bool(g.get("user") and g.user["role"] in MANAGER_ROLES),
         "subject_label": subject_label,
+        "footer_text": footer_text,
     }
 
 
@@ -1134,6 +1136,7 @@ SETTING_FIELDS = [
     ("registration_fr", "Registration line (French)"), ("registration_en", "Registration line (English)"),
     ("address_fr", "Address (French)"), ("address_en", "Address (English)"),
     ("academic_year", "Academic year"), ("phone", "Telephone (shown as \"-\" when empty)"),
+    ("footer_name", "Short school name (page footer)"), ("footer_credit", "Footer credit line"),
     ("contact_line", "Extra line under the letterhead (optional)"), ("exam_title_en", "Exam title (English)"),
     ("exam_title_fr", "Exam title (French)"), ("sig_hod", "Signature 1 label"),
     ("sig_vp", "Signature 2 label"), ("sig_principal", "Signature 3 label"),

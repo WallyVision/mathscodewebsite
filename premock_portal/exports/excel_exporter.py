@@ -8,6 +8,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.page import PageMargins
 
+from database import footer_text
 from grading import subject_label
 
 SERIF = "Times New Roman"
@@ -193,7 +194,7 @@ def _signatures(ws, row, lh, ncols):
         _merge_text(ws, row + 2, c1, c2, "Signature & date" if i < 2 else "Signature & stamp / cachet", _font(9, italic=True))
 
 
-def _page_setup(ws, header_row, generated, footer_label):
+def _page_setup(ws, header_row, lh, footer_label):
     ws.page_setup.orientation = "landscape"
     ws.page_setup.paperSize = ws.PAPERSIZE_A4
     ws.page_setup.fitToWidth = 1
@@ -202,8 +203,7 @@ def _page_setup(ws, header_row, generated, footer_label):
     ws.page_margins = PageMargins(left=0.4, right=0.4, top=0.5, bottom=0.8, header=0.3, footer=0.3)
     ws.print_title_rows = f"{header_row}:{header_row}"
     ws.print_options.horizontalCentered = True
-    ws.oddFooter.left.text = footer_label
-    ws.oddFooter.center.text = f"Generated {generated}"
+    ws.oddFooter.left.text = footer_text(lh, footer_label)
     ws.oddFooter.right.text = "Page &P of &N"
     ws.sheet_view.showGridLines = False
 
@@ -267,7 +267,7 @@ def build_results(data, lh, generated):
     _signatures(ws, row, lh, ncols)
 
     ws.freeze_panes = f"{get_column_letter(name_index + 2)}{header_row + 1}"
-    _page_setup(ws, header_row, generated, f"Pre-Mock {data['level']['code']} Level Result Sheet")
+    _page_setup(ws, header_row, lh, f"Pre-Mock {data['level']['code']} Level Result Sheet")
     return _to_bytes(wb)
 
 
@@ -325,5 +325,5 @@ def build_statistics(data, lh, generated):
     _signatures(ws, row, lh, ncols)
 
     ws.freeze_panes = f"C{header_row + 1}"
-    _page_setup(ws, header_row, generated, f"Pre-Mock {data['level']['code']} Level Subject Statistics")
+    _page_setup(ws, header_row, lh, f"Pre-Mock {data['level']['code']} Level Subject Statistics")
     return _to_bytes(wb)
