@@ -120,6 +120,13 @@ STANDARD_SUBJECTS = {
     ],
 }
 
+# Default paper setup for new subjects: (max, weight) per paper.
+# O Level: Paper 1 out of 50 counts 40%, Paper 2 out of 100 counts 60%.
+DEFAULT_PAPERS = {
+    "O": {"p1": (50, 40), "p2": (100, 60)},
+    "A": {"p1": (100, 1), "p2": (100, 1), "p3": (100, 1)},
+}
+
 DEFAULT_SETTINGS = {
     # Letterhead, laid out as on the school's own documents:
     # French on the left, logo in the middle, English on the right.

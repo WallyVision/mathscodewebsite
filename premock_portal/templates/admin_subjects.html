@@ -2,7 +2,7 @@
 {% block title %}Subjects{% endblock %}
 {% block content %}
 <h1>Subjects</h1>
-<p class="muted">The subject score is a weighted percentage: each paper's mark is divided by its maximum, multiplied by its weight, and the total is divided by the sum of the weights. Equal weights give every paper the same importance. The code (e.g. MAT) heads the column on the result sheet.</p>
+<p class="muted">The subject score is a weighted percentage: each paper's mark is divided by its maximum, multiplied by its weight, and the total is divided by the sum of the weights. Equal weights give every paper the same importance; weights 40 and 60 make the papers count 40% and 60%. The code (e.g. MAT) heads the column on the result sheet.</p>
 {% for code, lv in LEVELS.items() %}
 <div class="heading-row">
   <h2>{{ lv.name_en }} <small class="muted">({{ lv.papers|length }} papers)</small></h2>
@@ -33,10 +33,21 @@
     <td><form method="post" id="new{{ code }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add"><input type="hidden" name="level" value="{{ code }}"></form><input form="new{{ code }}" name="sort_order" value="{{ subjects[code]|length }}" class="tiny"></td>
     <td><input form="new{{ code }}" name="name" placeholder="New {{ code }} Level subject" required></td>
     <td><input form="new{{ code }}" name="code" class="tiny"></td>
-    {% for p in lv.papers %}<td><input form="new{{ code }}" name="{{ p }}_max" value="100" class="tiny"></td><td><input form="new{{ code }}" name="{{ p }}_weight" value="1" class="tiny"></td>{% endfor %}
+    {% for p in lv.papers %}<td><input form="new{{ code }}" name="{{ p }}_max" value="{{ defaults[code][p][0] }}" class="tiny"></td><td><input form="new{{ code }}" name="{{ p }}_weight" value="{{ defaults[code][p][1] }}" class="tiny"></td>{% endfor %}
     <td class="nowrap"><label class="check small-check"><input form="new{{ code }}" type="checkbox" name="all_classes" value="1" checked> every class</label><button form="new{{ code }}" class="btn small primary">Add</button></td>
   </tr>
   </tbody>
 </table>
+{% if subjects[code] %}
+<form method="post" class="card form-row" onsubmit="return confirm('Apply these paper settings to every {{ code }} Level subject?')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="papers_all"><input type="hidden" name="level" value="{{ code }}">
+  <strong>Same papers for every {{ code }} Level subject:</strong>
+  {% for p in lv.papers %}
+  <label>{{ p|upper }} out of <input name="{{ p }}_max" value="{{ defaults[code][p][0] }}" class="tiny"></label>
+  <label>{{ p|upper }} weight <input name="{{ p }}_weight" value="{{ defaults[code][p][1] }}" class="tiny"></label>
+  {% endfor %}
+  <button class="btn">Apply to all {{ code }} Level subjects</button>
+</form>
+{% endif %}
 {% endfor %}
 {% endblock %}

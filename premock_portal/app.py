@@ -41,6 +41,7 @@ from database import (
     set_setting,
     DEFAULT_SETTINGS,
     STANDARD_SUBJECTS,
+    DEFAULT_PAPERS,
 )
 from grading import (
     LEVELS,
@@ -830,14 +831,35 @@ def admin_subjects():
             start = conn.execute("SELECT COALESCE(MAX(sort_order) + 1, 0) FROM subjects WHERE level = ?", (level,)).fetchone()[0]
             added = 0
             for i, (name, code) in enumerate(STANDARD_SUBJECTS[level]):
+                papers = DEFAULT_PAPERS[level]
+                p3 = papers.get("p3", (None, None))
                 cur = conn.execute(
-                    "INSERT OR IGNORE INTO subjects (name, code, level, p3_max, p3_weight, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
-                    (name, code, level, 100 if level == "A" else None, 1 if level == "A" else None, start + i),
+                    "INSERT OR IGNORE INTO subjects (name, code, level, p1_max, p1_weight, p2_max, p2_weight, p3_max, p3_weight, sort_order) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (name, code, level, *papers["p1"], *papers["p2"], *p3, start + i),
                 )
                 added += cur.rowcount
             conn.commit()
             audit(g.user["id"], "standard_subjects", level)
             flash(f"{added} {level} Level subject(s) added. Check each paper's maximum mark and weight below.", "success")
+        elif action == "papers_all":
+            level = request.form.get("level", "")
+            if level not in LEVELS:
+                abort(400)
+            vals = {}
+            for p in papers_for(level):
+                mx, w = to_float(request.form.get(f"{p}_max")), to_float(request.form.get(f"{p}_weight"))
+                if mx is None or mx <= 0 or w is None or w < 0:
+                    flash("Maximum marks must be above 0 and weights cannot be negative.", "error")
+                    return redirect(url_for("admin_subjects"))
+                vals[p] = (mx, w)
+            sets = ", ".join(f"{p}_max = ?, {p}_weight = ?" for p in vals)
+            n = get_db().execute(
+                f"UPDATE subjects SET {sets} WHERE level = ?", [x for pair in vals.values() for x in pair] + [level]
+            ).rowcount
+            get_db().commit()
+            audit(g.user["id"], "papers_all", f"{level}: {vals}")
+            flash(f"Paper settings applied to all {n} {level} Level subjects.", "success")
         elif action == "all_classes":
             level = request.form.get("level", "")
             if level not in LEVELS:
@@ -851,7 +873,7 @@ def admin_subjects():
             flash("Subject deleted, with its marks.", "info")
         return redirect(url_for("admin_subjects"))
     subjects = {lv: query("SELECT * FROM subjects WHERE level = ? ORDER BY sort_order, name", (lv,)) for lv in LEVELS}
-    return render_template("admin_subjects.html", subjects=subjects)
+    return render_template("admin_subjects.html", subjects=subjects, defaults=DEFAULT_PAPERS)
 
 
 # --------------------------------------------------------------------------
