@@ -7,6 +7,7 @@ survive redeploys.
 """
 import os
 import secrets
+import time
 from datetime import timedelta
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
@@ -24,11 +25,20 @@ def _load_secret_key():
         return key
     os.makedirs(DATA_DIR, exist_ok=True)
     path = os.path.join(DATA_DIR, ".secret_key")
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as fh:
-            return fh.read().strip()
+    # Several gunicorn workers start at once: only the one that creates the
+    # file writes a key; the others wait for it, so all share one key.
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        for _ in range(100):
+            with open(path, encoding="utf-8") as fh:
+                key = fh.read().strip()
+            if key:
+                return key
+            time.sleep(0.05)
+        raise RuntimeError(f"{path} exists but is empty; delete it or set SECRET_KEY")
     key = secrets.token_hex(32)
-    with open(path, "w", encoding="utf-8") as fh:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(key)
     return key
 
