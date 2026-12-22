@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Vice Principal dashboard{% endblock %}
 {% block content %}
-<h1>Vice Principal dashboard</h1>
+<h1>Vice Principal dashboard{% if MY_LEVELS|length == 1 %} <small class="muted">· {{ (MY_LEVELS.values()|list)[0].name_en }} only</small>{% endif %}</h1>
 
 <section class="cards">
-  {% for code, lv in LEVELS.items() %}
+  {% for code, lv in MY_LEVELS.items() %}
   {% set s = summaries[code] %}
   <div class="card stat lvl-border-{{ code }}">
     <h2>{{ lv.name_en }}</h2>
@@ -21,9 +21,9 @@
 </section>
 
 <h2>Downloads</h2>
-<p class="muted">Ordinary Level and Advanced Level are exported separately. The result sheet shows letter grades only; raw paper marks are never printed.</p>
+<p class="muted">{% if MY_LEVELS|length > 1 %}Ordinary Level and Advanced Level are exported separately. {% endif %}The result sheet shows letter grades only; raw paper marks are never printed.</p>
 <section class="cards">
-  {% for code, lv in LEVELS.items() %}
+  {% for code, lv in MY_LEVELS.items() %}
   <div class="card export lvl-border-{{ code }}">
     <h3>{{ lv.name_en }}</h3>
     <label>Class
@@ -67,7 +67,7 @@
       <td><span class="tag lvl-{{ a.level }}">{{ a.level }}</span></td>
       <td>{{ a.class_name }}</td>
       <td>{{ a.subject_name }}</td>
-      <td>{{ a.teacher_name or '—' }}</td>
+      <td>{{ a.markers_label }}</td>
       <td>{% include "_progress.html" %}</td>
       <td>{% if a.locked %}<span class="tag ok">Submitted</span>{% else %}<span class="tag warn">Open</span>{% endif %}</td>
       <td class="nowrap">

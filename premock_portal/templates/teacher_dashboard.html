@@ -2,7 +2,8 @@
 {% block title %}My subjects{% endblock %}
 {% block content %}
 <h1>My subjects</h1>
-<p class="muted">Enter Paper 1 and Paper 2 marks for Ordinary Level, and Papers 1, 2 and 3 for Advanced Level. When every student is done, press <strong>Submit &amp; lock</strong> so the Vice Principal knows you have finished.</p>
+<p class="muted">Enter the marks for the papers you marked. If other teachers mark the other papers of a subject, you only see your own papers as editable; the platform combines everyone's papers into the score and grade.
+The subject can be submitted with <strong>Submit &amp; lock</strong> once every paper is entered for every student.</p>
 {% if not assignments %}
   <div class="card">No class or subject is assigned to you yet. Ask the Vice Principal to assign your subjects.</div>
 {% else %}
@@ -13,7 +14,7 @@
     <tr>
       <td><span class="tag lvl-{{ a.level }}">{{ a.level }} Level</span></td>
       <td>{{ a.class_name }}</td>
-      <td>{{ a.subject_name }}</td>
+      <td>{{ a.subject_name }}{% if a.my_papers|length < a.papers|length %}<br><small class="muted">You mark {{ a.my_papers|map('upper')|join(', ') }}</small>{% endif %}</td>
       <td>{% include "_progress.html" %}</td>
       <td>{% if a.locked %}<span class="tag ok">Submitted</span>{% else %}<span class="tag warn">Open</span>{% endif %}</td>
       <td><a class="btn small" href="{{ url_for('enter_marks', assignment_id=a.id) }}">{{ 'View' if a.locked else 'Enter marks' }}</a></td>

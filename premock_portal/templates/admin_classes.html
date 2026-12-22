@@ -5,7 +5,7 @@
 <form method="post" class="card form-row">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
   <label>Class name <input name="name" required placeholder="Form 5 A / Upper Sixth Science"></label>
-  <label>Level <select name="level">{% for code, lv in LEVELS.items() %}<option value="{{ code }}">{{ lv.name_en }}</option>{% endfor %}</select></label>
+  <label>Level <select name="level">{% for code, lv in MY_LEVELS.items() %}<option value="{{ code }}">{{ lv.name_en }}</option>{% endfor %}</select></label>
   <label class="check"><input type="checkbox" name="all_subjects" value="1" checked> Takes every subject at its level</label>
   <button class="btn primary">Add class</button>
 </form>

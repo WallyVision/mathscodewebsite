@@ -2,7 +2,8 @@
 {% block title %}Assignments{% endblock %}
 {% block content %}
 <h1>Teacher assignments</h1>
-<p class="muted">Each class/subject pair has one teacher. Teachers only see and edit the pairs assigned to them.</p>
+<p class="muted">Give a teacher a whole subject (all papers), or only some papers: for example one teacher marks Paper 1 and another Papers 2 and 3.
+Each teacher can then enter only their own papers; the platform combines them into the score and grade. A paper with no specific marker belongs to the whole-subject teacher.</p>
 <form method="post" class="card">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
   <div class="form-row">
@@ -12,19 +13,26 @@
   <fieldset class="checks" id="asg-subjects"><legend>Subjects (tick one or more) · <a href="#" id="tick-all">tick all</a></legend>
     {% for s in subjects %}<label data-level="{{ s.level }}"><input type="checkbox" name="subject_id" value="{{ s.id }}"> {{ s.name }}</label>{% endfor %}
   </fieldset>
+  <fieldset class="checks papers-pick"><legend>Papers this teacher marks</legend>
+    <label><input type="checkbox" name="paper" value="p1"> Paper 1</label>
+    <label><input type="checkbox" name="paper" value="p2"> Paper 2</label>
+    <label><input type="checkbox" name="paper" value="p3"> Paper 3</label>
+    <span class="muted">Tick none for the whole subject (every paper).</span>
+  </fieldset>
   <button class="btn primary">Assign</button>
 </form>
 <table class="grid">
-  <thead><tr><th>Level</th><th>Class</th><th>Subject</th><th>Teacher</th><th>Progress</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Level</th><th>Class</th><th>Subject</th><th>Whole-subject teacher</th><th>Paper markers</th><th>Progress</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for a in assignments %}
   <tr><td><span class="tag lvl-{{ a.level }}">{{ a.level }}</span></td><td>{{ a.class_name }}</td><td>{{ a.subject_name }}</td>
     <td><form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reassign"><input type="hidden" name="assignment_id" value="{{ a.id }}">
       <select name="teacher_id" onchange="this.form.submit()"><option value="">— none —</option>{% for t in teachers %}<option value="{{ t.id }}" {{ 'selected' if t.id == a.teacher_id }}>{{ t.full_name }}</option>{% endfor %}</select></form></td>
+    <td class="left">{% for m in marker_rows.get(a.id, []) %}<form method="post" class="inline chip"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="remove_marker"><input type="hidden" name="marker_id" value="{{ m.id }}">{{ PAPER_NAMES[m.paper] }}: {{ m.full_name }} <button class="link-x" title="Remove" onclick="return confirm('Remove {{ m.full_name }} as {{ PAPER_NAMES[m.paper] }} marker?')">×</button></form>{% else %}<span class="muted">—</span>{% endfor %}</td>
     <td>{% include "_progress.html" %}</td>
     <td>{% if a.locked %}<span class="tag ok">Submitted</span>{% else %}<span class="tag warn">Open</span>{% endif %}</td>
     <td><form method="post" class="inline" onsubmit="return confirm('Remove this assignment? Marks already entered are kept.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="assignment_id" value="{{ a.id }}"><button class="btn small danger">Remove</button></form></td></tr>
-  {% else %}<tr><td colspan="7">No assignments yet.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="8">No assignments yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 {% endblock %}

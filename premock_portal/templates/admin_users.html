@@ -6,8 +6,9 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
   <label>Username <input name="username" required></label>
   <label>Full name <input name="full_name" required placeholder="Mr. Tabe John"></label>
-  <label>Role <select name="role">{% for k, v in ROLES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
-  <label>Password <input name="password" type="text" minlength="8" required autocomplete="new-password"></label>
+  <label>Role <select name="role" id="role-pick">{% for k, v in ROLES.items() %}{% if k == 'teacher' or can_manage_vps %}<option value="{{ k }}">{{ v }}</option>{% endif %}{% endfor %}</select></label>
+  {% if can_manage_vps %}<label id="vp-level-pick">Vice Principal for <select name="vp_level"><option value="">Both levels</option>{% for code, lv in LEVELS.items() %}<option value="{{ code }}">{{ lv.name_en }} only</option>{% endfor %}</select></label>{% endif %}
+  <label>Temporary password <input name="password" type="text" minlength="8" required autocomplete="new-password"></label>
   <button class="btn primary">Add user</button>
 </form>
 <form method="post" id="sheet-form" class="card">
@@ -33,15 +34,18 @@
   <tbody>
   {% for u in users %}
   <tr class="{{ '' if u.active else 'muted' }}">
-    <td>{% if u.id != current_user.id %}<input type="checkbox" name="sheet_user" value="{{ u.id }}" form="sheet-form" {{ 'checked' if u.role == 'teacher' and u.active }}>{% endif %}</td>
-    <td class="left">{{ u.full_name }}</td><td>{{ u.username }}</td><td>{{ ROLES[u.role] }}</td>
+    <td>{% if u.id != current_user.id and (u.role == 'teacher' or can_manage_vps) %}<input type="checkbox" name="sheet_user" value="{{ u.id }}" form="sheet-form" {{ 'checked' if u.role == 'teacher' and u.active }}>{% endif %}</td>
+    <td class="left">{{ u.full_name }}</td><td>{{ u.username }}</td><td>{{ ROLES[u.role] }}{% if u.role == 'vp' %}<br>
+      {% if can_manage_vps and u.id != current_user.id %}<form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="set_level"><input type="hidden" name="user_id" value="{{ u.id }}">
+        <select name="vp_level" onchange="this.form.submit()"><option value="">Both levels</option>{% for code, lv in LEVELS.items() %}<option value="{{ code }}" {{ 'selected' if u.level == code }}>{{ lv.name_en }} only</option>{% endfor %}</select></form>
+      {% else %}<small class="muted">{{ LEVELS[u.level].name_en ~ ' only' if u.level else 'Both levels' }}</small>{% endif %}{% endif %}</td>
     <td>{{ 'Active' if u.active else 'Inactive' }}</td>
-    <td><form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reset"><input type="hidden" name="user_id" value="{{ u.id }}">
-      <input name="password" type="text" minlength="8" placeholder="new password" required autocomplete="new-password" class="short"><button class="btn small">Set</button></form></td>
-    <td class="nowrap">{% if u.id != current_user.id %}
+    <td>{% if u.role == 'teacher' or can_manage_vps or u.id == current_user.id %}<form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reset"><input type="hidden" name="user_id" value="{{ u.id }}">
+      <input name="password" type="text" minlength="8" placeholder="new password" required autocomplete="new-password" class="short"><button class="btn small">Set</button></form>{% endif %}</td>
+    <td class="nowrap">{% if u.id != current_user.id and (u.role == 'teacher' or can_manage_vps) %}
       <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="user_id" value="{{ u.id }}"><button class="btn small">{{ 'Deactivate' if u.active else 'Reactivate' }}</button></form>
       <form method="post" class="inline" onsubmit="return confirm('Delete {{ u.username }}? Their subjects become unassigned; marks are kept.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="user_id" value="{{ u.id }}"><button class="btn small danger">Delete</button></form>
-    {% else %}<span class="muted">you</span>{% endif %}</td>
+    {% elif u.id == current_user.id %}<span class="muted">you</span>{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>
@@ -49,6 +53,9 @@
 {% endblock %}
 {% block scripts %}
 <script>
+const rp = document.getElementById('role-pick'), vl = document.getElementById('vp-level-pick');
+function syncRole() { if (vl) vl.style.display = rp.value === 'vp' ? '' : 'none'; }
+if (rp) { rp.addEventListener('change', syncRole); syncRole(); }
 document.getElementById('tick-all-users')?.addEventListener('change', e => {
   document.querySelectorAll('input[name=sheet_user]').forEach(c => { c.checked = e.target.checked; });
 });

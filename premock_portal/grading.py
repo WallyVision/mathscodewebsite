@@ -20,7 +20,26 @@ LEVELS = {
 
 
 def papers_for(level):
+    """The usual papers of a level (O: P1-P2, A: P1-P3)."""
     return LEVELS[level]["papers"]
+
+
+def subject_papers(subject):
+    """The papers of one subject: its own paper_count (2 or 3) when set,
+    otherwise the level's usual number."""
+    count = subject["paper_count"] if "paper_count" in subject.keys() else None
+    if count in (1, 2, 3):
+        return ("p1", "p2", "p3")[:count]
+    return papers_for(subject["level"])
+
+
+def pass_threshold(level):
+    """Subjects needed to count as passing: per level, else the shared value."""
+    value = get_setting(f"min_subjects_pass_{level}") or get_setting("min_subjects_pass") or "4"
+    try:
+        return int(value)
+    except ValueError:
+        return 4
 
 
 def load_scale(level):
@@ -39,13 +58,14 @@ def grade_for(score, scale):
     return scale[-1] if scale else {"grade": "?", "min_score": 0, "is_pass": 0}
 
 
-def mark_status(mark, level):
-    """'absent', 'empty', 'partial' or 'complete' for one mark row (or None)."""
+def mark_status(mark, papers):
+    """'absent', 'empty', 'partial' or 'complete' for one mark row (or None).
+    `papers` is the subject's papers, e.g. ("p1", "p2")."""
     if mark is None:
         return "empty"
     if mark["absent"]:
         return "absent"
-    values = [mark[p] for p in papers_for(level)]
+    values = [mark[p] for p in papers]
     if all(v is None for v in values):
         return "empty"
     if any(v is None for v in values):
@@ -53,11 +73,11 @@ def mark_status(mark, level):
     return "complete"
 
 
-def subject_score(subject, mark, level):
+def subject_score(subject, mark, level=None):
     """Weighted percentage, or None when a paper is missing."""
     total_weight = 0.0
     acc = 0.0
-    for p in papers_for(level):
+    for p in subject_papers(subject):
         value = mark[p]
         if value is None:
             return None
@@ -83,7 +103,7 @@ def compile_results(level, class_id=None):
     order = [g["grade"] for g in scale]
     rank = {g: i for i, g in enumerate(order)}
     passing = {g["grade"] for g in scale if g["is_pass"]}
-    threshold = int(get_setting("min_subjects_pass") or 4)
+    threshold = pass_threshold(level)
 
     class_filter = " AND c.id = ?" if class_id else ""
     args = (level, class_id) if class_id else (level,)
@@ -133,7 +153,7 @@ def compile_results(level, class_id=None):
         st["pending"] = 0
         for subj in subjects:
             mark = marks.get((st["id"], subj["id"]))
-            status = mark_status(mark, level)
+            status = mark_status(mark, subject_papers(subj))
             sstat = stats[subj["id"]]
             if status == "empty" and (st["class_id"], subj["id"]) in taken:
                 st["grades"][subj["id"]] = ""  # takes the subject, mark not entered yet

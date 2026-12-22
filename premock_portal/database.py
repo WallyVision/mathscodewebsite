@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS subjects (
     p2_weight  REAL NOT NULL DEFAULT 1,
     p3_weight  REAL,
     sort_order INTEGER NOT NULL DEFAULT 0,
+    paper_count INTEGER,  -- 2 or 3; empty means the level's usual number
     UNIQUE (name, level)
 );
 
@@ -55,6 +56,16 @@ CREATE TABLE IF NOT EXISTS assignments (
     locked_at  TEXT,
     locked_by  INTEGER REFERENCES users (id) ON DELETE SET NULL,
     UNIQUE (class_id, subject_id)
+);
+
+-- Teachers who mark only some papers of a class/subject. A paper with no
+-- row here is marked by the assignment's (whole-subject) teacher.
+CREATE TABLE IF NOT EXISTS assignment_papers (
+    id            INTEGER PRIMARY KEY,
+    assignment_id INTEGER NOT NULL REFERENCES assignments (id) ON DELETE CASCADE,
+    paper         TEXT NOT NULL CHECK (paper IN ('p1', 'p2', 'p3')),
+    teacher_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    UNIQUE (assignment_id, paper, teacher_id)
 );
 
 -- Raw paper marks: kept for calculation and audit, never printed on the
@@ -123,7 +134,9 @@ STANDARD_SUBJECTS = {
 # Default paper setup for new subjects: (max, weight) per paper.
 # O Level: Paper 1 out of 50 counts 40%, Paper 2 out of 100 counts 60%.
 DEFAULT_PAPERS = {
-    "O": {"p1": (50, 40), "p2": (100, 60)},
+    # p3 is used only by O Level subjects set to 3 papers; its weight starts
+    # at 0 so that it counts for nothing until the VP sets it.
+    "O": {"p1": (50, 40), "p2": (100, 60), "p3": (100, 0)},
     "A": {"p1": (100, 1), "p2": (100, 1), "p3": (100, 1)},
 }
 
@@ -152,6 +165,8 @@ DEFAULT_SETTINGS = {
     "exam_title_en": "PRE-MOCK EXAMINATION",
     "exam_title_fr": "EXAMEN PRÉ-MOCK",
     "min_subjects_pass": "4",
+    "min_subjects_pass_O": "",  # empty: use min_subjects_pass
+    "min_subjects_pass_A": "",
     "sig_hod": "HOD / Exam Board",
     "sig_vp": "Vice Principal",
     "sig_principal": "Principal",
@@ -276,7 +291,13 @@ def init_db(app):
         student_cols = {r[1] for r in conn.execute("PRAGMA table_info(students)")}
         if "sex" not in student_cols:
             conn.execute("ALTER TABLE students ADD COLUMN sex TEXT")
+        subject_cols = {r[1] for r in conn.execute("PRAGMA table_info(subjects)")}
+        if "paper_count" not in subject_cols:
+            conn.execute("ALTER TABLE subjects ADD COLUMN paper_count INTEGER")
         user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        if "level" not in user_cols:
+            # For a VP: 'O' or 'A' limits them to that level; empty = both levels.
+            conn.execute("ALTER TABLE users ADD COLUMN level TEXT")
         if "must_change" not in user_cols:
             # 1 = the password was handed out on a login sheet; ask for a new one at sign-in.
             conn.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")

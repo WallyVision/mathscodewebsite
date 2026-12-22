@@ -52,6 +52,8 @@ from grading import (
     load_scale,
     mark_status,
     papers_for,
+    pass_threshold,
+    subject_papers,
     subject_label,
     subject_score,
 )
@@ -113,6 +115,10 @@ def inject_globals():
         "LEVELS": LEVELS,
         "is_manager": bool(g.get("user") and g.user["role"] in MANAGER_ROLES),
         "subject_label": subject_label,
+        "MY_LEVELS": {k: LEVELS[k] for k in managed_levels()},
+        "full_manager": full_manager() if g.get("user") else False,
+        "subject_papers": subject_papers,
+        "PAPER_NAMES": PAPER_NAMES,
         "footer_text": footer_text,
         "footer_credit": footer_credit,
     }
@@ -145,6 +151,30 @@ def role_required(*roles):
 manager_required = role_required(*MANAGER_ROLES)
 
 
+def managed_levels(user=None):
+    """Levels a VP/admin manages: a VP limited to 'O' or 'A' manages only that
+    level; an administrator or a VP with no level manages both."""
+    user = user if user is not None else g.get("user")
+    if user is None or user["role"] not in MANAGER_ROLES:
+        return []
+    if user["role"] == "vp" and user["level"] in LEVELS:
+        return [user["level"]]
+    return list(LEVELS)
+
+
+def full_manager(user=None):
+    """True for managers of both levels (they also manage the VP accounts)."""
+    return len(managed_levels(user)) == len(LEVELS)
+
+
+def require_level(level):
+    if level not in managed_levels():
+        abort(403)
+
+
+PAPER_NAMES = {"p1": "P1", "p2": "P2", "p3": "P3"}
+
+
 def parse_level(value):
     value = (value or "").upper()
     if value not in LEVELS:
@@ -172,46 +202,108 @@ def letterhead():
     return data
 
 
+def paper_markers(assignment_ids):
+    """{assignment_id: {paper: [(teacher_id, full_name), ...]}} for the
+    teachers who mark only some papers."""
+    result = {}
+    if not assignment_ids:
+        return result
+    marks = ",".join("?" * len(assignment_ids))
+    for r in query(
+        f"SELECT ap.assignment_id, ap.paper, u.id AS teacher_id, u.full_name FROM assignment_papers ap "
+        f"JOIN users u ON u.id = ap.teacher_id WHERE ap.assignment_id IN ({marks}) ORDER BY ap.paper, u.full_name",
+        list(assignment_ids),
+    ):
+        result.setdefault(r["assignment_id"], {}).setdefault(r["paper"], []).append((r["teacher_id"], r["full_name"]))
+    return result
+
+
+def editable_papers(asg, papers, markers, user=None):
+    """Papers `user` may enter for this class/subject. A paper with its own
+    markers belongs to them; any other paper to the whole-subject teacher.
+    A VP/admin of the level may enter every paper."""
+    user = user if user is not None else g.user
+    if asg["level"] in managed_levels(user):
+        return list(papers)
+    mine = []
+    for p in papers:
+        owners = [tid for tid, _name in markers.get(p, [])]
+        if (owners and user["id"] in owners) or (not owners and asg["teacher_id"] == user["id"]):
+            mine.append(p)
+    return mine
+
+
+def marker_label(asg, papers, markers):
+    """Who marks what, e.g. 'P1: Mr A · P2, P3: Mrs B'."""
+    by_name = {}
+    for p in papers:
+        names = [n for _tid, n in markers.get(p, [])] or ([asg["teacher_name"]] if asg["teacher_name"] else [])
+        key = ", ".join(names) or "—"
+        by_name.setdefault(key, []).append(PAPER_NAMES[p])
+    if len(by_name) == 1:
+        return next(iter(by_name))
+    return " · ".join(f"{', '.join(ps)}: {name}" for name, ps in by_name.items())
+
+
+ASSIGNMENT_SQL = (
+    "SELECT a.*, c.name AS class_name, c.level, s.name AS subject_name, s.code AS subject_code, "
+    "s.paper_count, s.level AS subject_level, u.full_name AS teacher_name FROM assignments a "
+    "JOIN classes c ON c.id = a.class_id JOIN subjects s ON s.id = a.subject_id "
+    "LEFT JOIN users u ON u.id = a.teacher_id "
+)
+
+
 def assignment_or_404(assignment_id):
-    row = query(
-        "SELECT a.*, c.name AS class_name, c.level, s.name AS subject_name, s.code AS subject_code, "
-        "u.full_name AS teacher_name FROM assignments a "
-        "JOIN classes c ON c.id = a.class_id JOIN subjects s ON s.id = a.subject_id "
-        "LEFT JOIN users u ON u.id = a.teacher_id WHERE a.id = ?",
-        (assignment_id,),
-        one=True,
-    )
+    row = query(ASSIGNMENT_SQL + "WHERE a.id = ?", (assignment_id,), one=True)
     if row is None:
         abort(404)
-    if g.user["role"] not in MANAGER_ROLES and row["teacher_id"] != g.user["id"]:
+    if g.user["role"] in MANAGER_ROLES:
+        require_level(row["level"])
+    elif row["teacher_id"] != g.user["id"] and not query(
+        "SELECT 1 FROM assignment_papers WHERE assignment_id = ? AND teacher_id = ?", (assignment_id, g.user["id"]), one=True
+    ):
         abort(403)
     return row
 
 
-def assignment_progress(where="", args=()):
-    """Assignments with counts of students and of entered marks."""
+def _subject_of(row):
+    return {"paper_count": row["paper_count"], "level": row["subject_level"]}
+
+
+def assignment_progress(where="", args=(), user=None):
+    """Assignments with counts of students and of entered marks, per paper too."""
     rows = query(
-        "SELECT a.*, c.name AS class_name, c.level, s.name AS subject_name, s.code AS subject_code, "
-        "u.full_name AS teacher_name, "
-        "(SELECT COUNT(*) FROM students st WHERE st.class_id = a.class_id) AS student_count "
-        "FROM assignments a JOIN classes c ON c.id = a.class_id JOIN subjects s ON s.id = a.subject_id "
-        "LEFT JOIN users u ON u.id = a.teacher_id " + where + " ORDER BY c.level DESC, c.name, s.sort_order, s.name",
+        ASSIGNMENT_SQL.replace("FROM assignments a", ", (SELECT COUNT(*) FROM students st WHERE st.class_id = a.class_id) AS student_count FROM assignments a")
+        + where + " ORDER BY c.level DESC, c.name, s.sort_order, s.name",
         args,
     )
+    markers_all = paper_markers([r["id"] for r in rows])
     result = []
     for r in rows:
         item = dict(r)
+        papers = subject_papers(_subject_of(r))
+        markers = markers_all.get(r["id"], {})
         counts = {"complete": 0, "absent": 0, "partial": 0}
+        per_paper = {p: 0 for p in papers}
         for m in query(
             "SELECT m.* FROM marks m JOIN students st ON st.id = m.student_id "
             "WHERE st.class_id = ? AND m.subject_id = ?",
             (r["class_id"], r["subject_id"]),
         ):
-            status = mark_status(m, r["level"])
+            status = mark_status(m, papers)
             if status in counts:
                 counts[status] += 1
+            for p in papers:
+                if m["absent"] or m[p] is not None:
+                    per_paper[p] += 1
         item.update(counts)
         item["entered"] = counts["complete"] + counts["absent"]
+        item["papers"] = papers
+        item["per_paper"] = per_paper
+        item["markers_label"] = marker_label(r, papers, markers)
+        item["split"] = bool(markers)
+        if user is not None:
+            item["my_papers"] = editable_papers(r, papers, markers, user)
         result.append(item)
     return result
 
@@ -286,8 +378,16 @@ def index():
 @app.route("/teacher")
 @login_required
 def teacher_dashboard():
-    rows = assignment_progress("WHERE a.teacher_id = ?", (g.user["id"],))
+    rows = assignment_progress(
+        "WHERE a.teacher_id = ? OR EXISTS (SELECT 1 FROM assignment_papers ap WHERE ap.assignment_id = a.id AND ap.teacher_id = ?)",
+        (g.user["id"], g.user["id"]),
+        user=g.user,
+    )
     return render_template("teacher_dashboard.html", assignments=rows)
+
+
+def _fmt_mark(value):
+    return "" if value is None else f"{value:g}"
 
 
 @app.route("/marks/<int:assignment_id>", methods=["GET", "POST"])
@@ -295,18 +395,24 @@ def teacher_dashboard():
 def enter_marks(assignment_id):
     asg = assignment_or_404(assignment_id)
     level = asg["level"]
-    papers = papers_for(level)
     subject = query("SELECT * FROM subjects WHERE id = ?", (asg["subject_id"],), one=True)
+    papers = subject_papers(subject)
+    markers = paper_markers([assignment_id]).get(assignment_id, {})
+    mine = editable_papers(asg, papers, markers)
     students = query("SELECT * FROM students WHERE class_id = ? ORDER BY candidate_no, name", (asg["class_id"],))
-    existing = {
-        m["student_id"]: m
-        for m in query(
-            "SELECT m.* FROM marks m JOIN students s ON s.id = m.student_id WHERE s.class_id = ? AND m.subject_id = ?",
-            (asg["class_id"], asg["subject_id"]),
-        )
-    }
+
+    def load_existing():
+        return {
+            m["student_id"]: m
+            for m in query(
+                "SELECT m.* FROM marks m JOIN students s ON s.id = m.student_id WHERE s.class_id = ? AND m.subject_id = ?",
+                (asg["class_id"], asg["subject_id"]),
+            )
+        }
+
+    existing = load_existing()
     is_manager = g.user["role"] in MANAGER_ROLES
-    can_edit = not asg["locked"] or is_manager
+    can_edit = bool(mine) and (not asg["locked"] or is_manager)
     scale = load_scale(level)
 
     values = {}
@@ -317,34 +423,50 @@ def enter_marks(assignment_id):
             flash("This subject is locked. Ask the Vice Principal to unlock it.", "error")
             return redirect(url_for("enter_marks", assignment_id=assignment_id))
 
-        parsed = {}
+        # Each box carries the value it showed when the page opened (orig_*).
+        # Only boxes this user changed are written, so two markers working on
+        # different papers, or the same paper, never wipe each other's marks.
+        changes = {}
         for st in students:
             sid = st["id"]
+            m = existing.get(sid)
+            values[sid] = {"absent": bool(m and m["absent"]), **{p: _fmt_mark(m[p] if m else None) for p in papers}}
+            change = {}
             absent = request.form.get(f"abs_{sid}") == "1"
-            row = {"absent": absent}
-            values[sid] = {"absent": absent}
-            for p in papers:
+            orig_absent = request.form.get(f"orig_abs_{sid}") == "1"
+            values[sid]["absent"] = absent if absent != orig_absent else values[sid]["absent"]
+            if absent != orig_absent:
+                change["absent"] = absent
+            for p in mine:
                 raw = request.form.get(f"{p}_{sid}", "").strip()
+                orig = request.form.get(f"orig_{p}_{sid}", "").strip()
+                if raw == orig:
+                    continue
                 values[sid][p] = raw
-                if absent or raw == "":
-                    row[p] = None
+                if raw == "":
+                    change[p] = None
                     continue
                 num = to_float(raw.replace(",", "."))
                 maximum = subject[f"{p}_max"]
                 if num is None or num < 0 or num > maximum:
-                    errors.setdefault(sid, []).append(f"{p.upper()} must be a number from 0 to {maximum:g}")
+                    errors.setdefault(sid, []).append(f"{PAPER_NAMES[p]} must be a number from 0 to {maximum:g}")
                 else:
-                    row[p] = num
-            parsed[sid] = row
+                    change[p] = num
+            if change:
+                changes[sid] = change
 
         if errors:
             flash("Nothing was saved. Correct the highlighted rows and save again.", "error")
         else:
             conn = get_db()
             now = datetime.utcnow().isoformat(timespec="seconds")
-            for sid, row in parsed.items():
-                vals = [row.get(p) for p in ("p1", "p2", "p3")]
-                if not row["absent"] and all(row.get(p) is None for p in papers):
+            current = load_existing()  # someone else may have saved meanwhile
+            for sid, change in changes.items():
+                m = current.get(sid)
+                row = {p: (m[p] if m else None) for p in ("p1", "p2", "p3")}
+                row["absent"] = bool(m and m["absent"])
+                row.update(change)
+                if not row["absent"] and all(row[p] is None for p in papers):
                     conn.execute("DELETE FROM marks WHERE student_id = ? AND subject_id = ?", (sid, asg["subject_id"]))
                     continue
                 conn.execute(
@@ -352,17 +474,25 @@ def enter_marks(assignment_id):
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (student_id, subject_id) DO UPDATE SET "
                     "p1 = excluded.p1, p2 = excluded.p2, p3 = excluded.p3, absent = excluded.absent, "
                     "updated_by = excluded.updated_by, updated_at = excluded.updated_at",
-                    (sid, asg["subject_id"], *vals, 1 if row["absent"] else 0, g.user["id"], now),
+                    (sid, asg["subject_id"], row["p1"], row["p2"], row["p3"], 1 if row["absent"] else 0, g.user["id"], now),
                 )
             conn.commit()
-            audit(g.user["id"], "save_marks", f"assignment {assignment_id}")
+            audit(g.user["id"], "save_marks", f"assignment {assignment_id} papers {','.join(mine)}: {len(changes)} row(s)")
 
             if action == "submit":
-                partial = [sid for sid, row in parsed.items() if not row["absent"] and any(row.get(p) is None for p in papers) and not all(row.get(p) is None for p in papers)]
-                if partial:
+                after = load_existing()
+                missing = {p: 0 for p in papers}
+                for m in after.values():
+                    if mark_status(m, papers) == "partial":
+                        for p in papers:
+                            if m[p] is None:
+                                missing[p] += 1
+                if any(missing.values()):
+                    detail = ", ".join(f"{PAPER_NAMES[p]}: {n} missing" for p, n in missing.items() if n)
                     flash(
-                        f"Marks saved, but not submitted: {len(partial)} student(s) have a paper missing. "
-                        "Enter 0 for a missed paper or tick ABS for a student absent from the subject.",
+                        f"Your marks are saved. The subject can be submitted only when every paper is entered "
+                        f"for every student ({detail}). Enter 0 for a missed paper, or tick ABS for a student "
+                        "absent from the subject.",
                         "error",
                     )
                 else:
@@ -374,31 +504,32 @@ def enter_marks(assignment_id):
                     flash("Marks saved and submitted. The subject is now locked.", "success")
                     return redirect(url_for("index"))
             else:
-                flash("Marks saved.", "success")
+                flash(f"Marks saved ({len(changes)} student(s) changed).", "success")
             return redirect(url_for("enter_marks", assignment_id=assignment_id))
     else:
         for st in students:
             m = existing.get(st["id"])
-            values[st["id"]] = {
-                "absent": bool(m and m["absent"]),
-                **{p: ("" if not m or m[p] is None else f"{m[p]:g}") for p in papers},
-            }
+            values[st["id"]] = {"absent": bool(m and m["absent"]), **{p: _fmt_mark(m[p] if m else None) for p in papers}}
 
     rows = []
     for st in students:
         m = existing.get(st["id"])
         grade = score = None
-        if m is not None and mark_status(m, level) == "complete":
-            score = subject_score(subject, m, level)
+        if m is not None and mark_status(m, papers) == "complete":
+            score = subject_score(subject, m)
             if score is not None:
                 grade = grade_for(score, scale)["grade"]
-        rows.append({"student": st, "values": values[st["id"]], "errors": errors.get(st["id"], []), "score": score, "grade": grade})
+        orig = {"absent": bool(m and m["absent"]), **{p: _fmt_mark(m[p] if m else None) for p in papers}}
+        rows.append({"student": st, "values": values[st["id"]], "orig": orig, "errors": errors.get(st["id"], []),
+                     "score": score, "grade": grade})
 
     return render_template(
         "enter_marks.html",
         asg=asg,
         subject=subject,
         papers=papers,
+        mine=mine,
+        markers_label=marker_label(asg, papers, markers),
         rows=rows,
         can_edit=can_edit,
         scale=scale,
@@ -429,13 +560,16 @@ def toggle_lock(assignment_id):
 @app.route("/vp")
 @manager_required
 def vp_dashboard():
-    rows = assignment_progress()
-    summaries = {lv: compile_results(lv)["summary"] for lv in LEVELS}
-    classes = {lv: query("SELECT * FROM classes WHERE level = ? ORDER BY name", (lv,)) for lv in LEVELS}
+    levels = managed_levels()
+    lv_marks = ",".join("?" * len(levels))
+    rows = assignment_progress(f"WHERE c.level IN ({lv_marks})", levels)
+    summaries = {lv: compile_results(lv)["summary"] for lv in levels}
+    classes = {lv: query("SELECT * FROM classes WHERE level = ? ORDER BY name", (lv,)) for lv in levels}
     unassigned = query(
         "SELECT c.name AS class_name, s.name AS subject_name FROM classes c JOIN subjects s ON s.level = c.level "
-        "WHERE NOT EXISTS (SELECT 1 FROM assignments a WHERE a.class_id = c.id AND a.subject_id = s.id) "
-        "ORDER BY c.name, s.name LIMIT 50"
+        f"WHERE c.level IN ({lv_marks}) AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.class_id = c.id AND a.subject_id = s.id) "
+        "ORDER BY c.name, s.name LIMIT 50",
+        levels,
     )
     locked = sum(1 for r in rows if r["locked"])
     return render_template(
@@ -461,6 +595,7 @@ def _class_arg(level):
 @manager_required
 def preview(level, kind):
     level = parse_level(level)
+    require_level(level)
     if kind not in ("results", "statistics"):
         abort(404)
     data = compile_results(level, _class_arg(level))
@@ -487,6 +622,7 @@ MIMETYPES = {
 def _export(level, kind, fmt, pdf_template):
     if fmt not in MIMETYPES:
         abort(404)
+    require_level(level)
     data = compile_results(level, _class_arg(level))
     lh = letterhead()
     generated = datetime.now().strftime("%d/%m/%Y %H:%M")
@@ -562,15 +698,16 @@ def _login_sheet(user_ids, layout, with_passwords):
     marks = ",".join("?" * len(user_ids))
     users = [dict(u) for u in query(f"SELECT * FROM users WHERE id IN ({marks}) ORDER BY full_name", user_ids)]
     for u in users:
-        u["subjects"] = [
-            f"{r['subject_name']} ({r['class_name']})"
-            for r in query(
-                "SELECT s.name AS subject_name, c.name AS class_name FROM assignments a "
-                "JOIN subjects s ON s.id = a.subject_id JOIN classes c ON c.id = a.class_id "
-                "WHERE a.teacher_id = ? ORDER BY c.level DESC, c.name, s.sort_order, s.name",
-                (u["id"],),
-            )
-        ]
+        u["subjects"] = []
+        for r in assignment_progress(
+            "WHERE a.teacher_id = ? OR EXISTS (SELECT 1 FROM assignment_papers ap WHERE ap.assignment_id = a.id AND ap.teacher_id = ?)",
+            (u["id"], u["id"]),
+            user=u,
+        ):
+            label = f"{r['subject_name']} ({r['class_name']})"
+            if r["my_papers"] and len(r["my_papers"]) < len(r["papers"]):
+                label += " " + ", ".join(PAPER_NAMES[p] for p in r["my_papers"])
+            u["subjects"].append(label)
         u["password"] = _new_password() if with_passwords else None
     pdf = render_pdf(
         "pdf_login_sheet.html",
@@ -600,6 +737,9 @@ def admin_users():
         uid = request.form.get("user_id", type=int)
         if action == "login_sheet":
             ids = [i for i in request.form.getlist("sheet_user", type=int) if i != g.user["id"]]
+            if not full_manager():
+                allowed = {r["id"] for r in query("SELECT id FROM users WHERE role = 'teacher'")}
+                ids = [i for i in ids if i in allowed]
             if not ids:
                 flash("Tick at least one user for the login sheet.", "error")
                 return redirect(url_for("admin_users"))
@@ -619,8 +759,13 @@ def admin_users():
             full_name = request.form.get("full_name", "").strip()
             role = request.form.get("role", "teacher")
             password = request.form.get("password", "")
+            vp_level = request.form.get("vp_level") or None
+            if role != "vp" or vp_level not in LEVELS:
+                vp_level = None
             if role not in ROLES or not username or not full_name:
                 flash("Fill in the username, full name and role.", "error")
+            elif role in MANAGER_ROLES and not full_manager():
+                flash("Only a Vice Principal for both levels, or an administrator, can add Vice Principal accounts.", "error")
             elif role == "admin" and g.user["role"] != "admin" and query("SELECT 1 FROM users WHERE role = 'admin'", one=True):
                 flash("Only an administrator can add another administrator.", "error")
             elif len(password) < 8:
@@ -629,16 +774,26 @@ def admin_users():
                 flash(f"The username {username} is already taken.", "error")
             else:
                 execute(
-                    "INSERT INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
-                    (username, full_name, generate_password_hash(password), role),
+                    "INSERT INTO users (username, full_name, password_hash, role, level, must_change) VALUES (?, ?, ?, ?, ?, 1)",
+                    (username, full_name, generate_password_hash(password), role, vp_level),
                 )
                 audit(g.user["id"], "add_user", username)
-                flash(f"Account {username} created.", "success")
+                flash(f"Account {username} created. They will choose their own password at first sign-in.", "success")
         elif uid:
             target = query("SELECT * FROM users WHERE id = ?", (uid,), one=True)
             if target is None:
                 abort(404)
-            if action == "reset":
+            if target["role"] in MANAGER_ROLES and uid != g.user["id"] and not full_manager():
+                flash("Only a Vice Principal for both levels, or an administrator, can change another Vice Principal's account.", "error")
+                return redirect(url_for("admin_users"))
+            if action == "set_level":
+                lv = request.form.get("vp_level") or None
+                if target["role"] != "vp" or (lv and lv not in LEVELS) or uid == g.user["id"]:
+                    abort(400)
+                execute("UPDATE users SET level = ? WHERE id = ?", (lv, uid))
+                audit(g.user["id"], "set_vp_level", f"{target['username']}: {lv or 'both'}")
+                flash(f"{target['full_name']} now manages {LEVELS[lv]['name_en'] if lv else 'both levels'}.", "success")
+            elif action == "reset":
                 password = request.form.get("password", "")
                 if len(password) < 8:
                     flash("The new password must have at least 8 characters.", "error")
@@ -662,7 +817,7 @@ def admin_users():
                     flash(f"{target['username']} deleted. Their subjects are now unassigned.", "info")
         return redirect(url_for("admin_users"))
     users = query("SELECT * FROM users ORDER BY role DESC, full_name")
-    return render_template("admin_users.html", users=users)
+    return render_template("admin_users.html", users=users, can_manage_vps=full_manager())
 
 
 # --------------------------------------------------------------------------
@@ -678,6 +833,8 @@ def admin_classes():
             level = request.form.get("level", "")
             if not name or level not in LEVELS:
                 flash("Give the class a name and a level.", "error")
+            elif level not in managed_levels():
+                abort(403)
             elif query("SELECT 1 FROM classes WHERE name = ? AND level = ?", (name, level), one=True):
                 flash("That class already exists.", "error")
             else:
@@ -689,13 +846,19 @@ def admin_classes():
                 flash(msg, "success")
         elif action == "delete":
             cid = request.form.get("class_id", type=int)
+            klass = query("SELECT * FROM classes WHERE id = ?", (cid,), one=True)
+            if klass is None:
+                abort(404)
+            require_level(klass["level"])
             execute("DELETE FROM classes WHERE id = ?", (cid,))
             audit(g.user["id"], "delete_class", str(cid))
             flash("Class deleted, with its students and their marks.", "info")
         return redirect(url_for("admin_classes"))
+    levels = managed_levels()
     classes = query(
         "SELECT c.*, (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS student_count "
-        "FROM classes c ORDER BY c.level DESC, c.name"
+        f"FROM classes c WHERE c.level IN ({','.join('?' * len(levels))}) ORDER BY c.level DESC, c.name",
+        levels,
     )
     return render_template("admin_classes.html", classes=classes)
 
@@ -706,6 +869,7 @@ def admin_students(class_id):
     klass = query("SELECT * FROM classes WHERE id = ?", (class_id,), one=True)
     if klass is None:
         abort(404)
+    require_level(klass["level"])
     if request.method == "POST":
         action = request.form.get("action")
         if action == "add":
@@ -905,16 +1069,18 @@ def _give_subjects_to_classes(level, class_ids=None, subject_ids=None):
 def _subject_form(level):
     vals = {"name": request.form.get("name", "").strip(), "code": request.form.get("code", "").strip() or None}
     vals["sort_order"] = int(to_float(request.form.get("sort_order"), 0))
+    count = int(to_float(request.form.get("paper_count"), len(papers_for(level))))
+    vals["paper_count"] = count if count in (2, 3) else len(papers_for(level))
     for p in ("p1", "p2", "p3"):
-        if p == "p3" and level != "A":
-            vals["p3_max"] = vals["p3_weight"] = None
-            continue
-        vals[f"{p}_max"] = to_float(request.form.get(f"{p}_max"), 100)
-        vals[f"{p}_weight"] = to_float(request.form.get(f"{p}_weight"), 1)
+        dmax, dweight = DEFAULT_PAPERS[level].get(p, (100, 1))
+        vals[f"{p}_max"] = to_float(request.form.get(f"{p}_max"), dmax)
+        vals[f"{p}_weight"] = to_float(request.form.get(f"{p}_weight"), dweight)
         if vals[f"{p}_max"] <= 0 or vals[f"{p}_weight"] < 0:
             return None, "Maximum marks must be above 0 and weights cannot be negative."
     if not vals["name"]:
         return None, "The subject name is required."
+    if not any(vals[f"{p}_weight"] > 0 for p in ("p1", "p2", "p3")[: vals["paper_count"]]):
+        return None, "At least one paper needs a weight above 0."
     return vals, None
 
 
@@ -934,6 +1100,7 @@ def admin_subjects():
             if level not in LEVELS:
                 flash("Choose a level.", "error")
                 return redirect(url_for("admin_subjects"))
+            require_level(level)
             vals, err = _subject_form(level)
             if err:
                 flash(err, "error")
@@ -942,10 +1109,10 @@ def admin_subjects():
                     flash("That subject already exists at this level.", "error")
                 else:
                     new_id = execute(
-                        "INSERT INTO subjects (name, code, level, p1_max, p2_max, p3_max, p1_weight, p2_weight, p3_weight, sort_order) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO subjects (name, code, level, p1_max, p2_max, p3_max, p1_weight, p2_weight, p3_weight, sort_order, paper_count) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (vals["name"], vals["code"], level, vals["p1_max"], vals["p2_max"], vals["p3_max"],
-                         vals["p1_weight"], vals["p2_weight"], vals["p3_weight"], vals["sort_order"]),
+                         vals["p1_weight"], vals["p2_weight"], vals["p3_weight"], vals["sort_order"], vals["paper_count"]),
                     )
                     msg = f"{vals['name']} added."
                     if request.form.get("all_classes") == "1":
@@ -955,9 +1122,9 @@ def admin_subjects():
             else:
                 execute(
                     "UPDATE subjects SET name = ?, code = ?, p1_max = ?, p2_max = ?, p3_max = ?, p1_weight = ?, "
-                    "p2_weight = ?, p3_weight = ?, sort_order = ? WHERE id = ?",
+                    "p2_weight = ?, p3_weight = ?, sort_order = ?, paper_count = ? WHERE id = ?",
                     (vals["name"], vals["code"], vals["p1_max"], vals["p2_max"], vals["p3_max"],
-                     vals["p1_weight"], vals["p2_weight"], vals["p3_weight"], vals["sort_order"], sid),
+                     vals["p1_weight"], vals["p2_weight"], vals["p3_weight"], vals["sort_order"], vals["paper_count"], sid),
                 )
                 audit(g.user["id"], "update_subject", vals["name"])
                 flash(f"{vals['name']} updated.", "success")
@@ -965,6 +1132,7 @@ def admin_subjects():
             level = request.form.get("level", "")
             if level not in LEVELS:
                 abort(400)
+            require_level(level)
             conn = get_db()
             start = conn.execute("SELECT COALESCE(MAX(sort_order) + 1, 0) FROM subjects WHERE level = ?", (level,)).fetchone()[0]
             added = 0
@@ -984,8 +1152,9 @@ def admin_subjects():
             level = request.form.get("level", "")
             if level not in LEVELS:
                 abort(400)
+            require_level(level)
             vals = {}
-            for p in papers_for(level):
+            for p in ("p1", "p2", "p3"):
                 mx, w = to_float(request.form.get(f"{p}_max")), to_float(request.form.get(f"{p}_weight"))
                 if mx is None or mx <= 0 or w is None or w < 0:
                     flash("Maximum marks must be above 0 and weights cannot be negative.", "error")
@@ -997,79 +1166,128 @@ def admin_subjects():
             ).rowcount
             get_db().commit()
             audit(g.user["id"], "papers_all", f"{level}: {vals}")
-            flash(f"Paper settings applied to all {n} {level} Level subjects.", "success")
+            flash(f"Paper settings applied to all {n} {level} Level subjects (P3 is used only by subjects set to 3 papers).", "success")
         elif action == "all_classes":
             level = request.form.get("level", "")
             if level not in LEVELS:
                 abort(400)
+            require_level(level)
             n = _give_subjects_to_classes(level)
             flash(f"Every {level} Level class now takes all {n} {level} Level subjects. Choose teachers on the Assignments page.", "success")
         elif action == "delete":
             sid = request.form.get("subject_id", type=int)
+            subj = query("SELECT * FROM subjects WHERE id = ?", (sid,), one=True)
+            if subj is None:
+                abort(404)
+            require_level(subj["level"])
             execute("DELETE FROM subjects WHERE id = ?", (sid,))
             audit(g.user["id"], "delete_subject", str(sid))
             flash("Subject deleted, with its marks.", "info")
         return redirect(url_for("admin_subjects"))
-    subjects = {lv: query("SELECT * FROM subjects WHERE level = ? ORDER BY sort_order, name", (lv,)) for lv in LEVELS}
+    subjects = {lv: query("SELECT * FROM subjects WHERE level = ? ORDER BY sort_order, name", (lv,)) for lv in managed_levels()}
     return render_template("admin_subjects.html", subjects=subjects, defaults=DEFAULT_PAPERS)
 
 
 # --------------------------------------------------------------------------
 # Management: assignments
 # --------------------------------------------------------------------------
+def _assignment_in_scope(assignment_id):
+    asg = query(ASSIGNMENT_SQL + "WHERE a.id = ?", (assignment_id,), one=True)
+    if asg is None:
+        abort(404)
+    require_level(asg["level"])
+    return asg
+
+
 @app.route("/admin/assignments", methods=["GET", "POST"])
 @manager_required
 def admin_assignments():
+    levels = managed_levels()
+    lv_marks = ",".join("?" * len(levels))
     if request.method == "POST":
         action = request.form.get("action")
         if action == "add":
             teacher_id = request.form.get("teacher_id", type=int)
             class_id = request.form.get("class_id", type=int)
             subject_ids = request.form.getlist("subject_id", type=int)
+            chosen = [p for p in request.form.getlist("paper") if p in ("p1", "p2", "p3")]
             klass = query("SELECT * FROM classes WHERE id = ?", (class_id,), one=True)
             if not klass or not subject_ids:
                 flash("Choose a class and at least one subject.", "error")
-            else:
-                added = skipped = 0
-                for sid in subject_ids:
-                    subj = query("SELECT * FROM subjects WHERE id = ?", (sid,), one=True)
-                    if not subj or subj["level"] != klass["level"]:
-                        skipped += 1
-                        continue
-                    cur = get_db().execute(
-                        "INSERT OR IGNORE INTO assignments (teacher_id, class_id, subject_id) VALUES (?, ?, ?)",
-                        (teacher_id or None, class_id, sid),
-                    )
-                    if cur.rowcount:
+                return redirect(url_for("admin_assignments"))
+            require_level(klass["level"])
+            if chosen and not teacher_id:
+                flash("Choose the teacher who marks those papers.", "error")
+                return redirect(url_for("admin_assignments"))
+            conn = get_db()
+            added = skipped = 0
+            notes = []
+            for sid in subject_ids:
+                subj = query("SELECT * FROM subjects WHERE id = ?", (sid,), one=True)
+                if not subj or subj["level"] != klass["level"]:
+                    skipped += 1
+                    continue
+                papers = subject_papers(subj)
+                some = [p for p in chosen if p in papers]
+                whole = not chosen or set(some) == set(papers)
+                conn.execute("INSERT OR IGNORE INTO assignments (class_id, subject_id) VALUES (?, ?)", (class_id, sid))
+                asg = conn.execute("SELECT * FROM assignments WHERE class_id = ? AND subject_id = ?", (class_id, sid)).fetchone()
+                if whole:
+                    if asg["teacher_id"] in (None, teacher_id):
+                        conn.execute("UPDATE assignments SET teacher_id = ? WHERE id = ?", (teacher_id or None, asg["id"]))
                         added += 1
-                    elif teacher_id and get_db().execute(
-                        "UPDATE assignments SET teacher_id = ? WHERE class_id = ? AND subject_id = ? AND teacher_id IS NULL",
-                        (teacher_id, class_id, sid),
-                    ).rowcount:
-                        added += 1  # the class already took it; it now has its teacher
                     else:
                         skipped += 1
-                get_db().commit()
-                msg = f"{added} assignment(s) added."
-                if skipped:
-                    msg += f" {skipped} skipped (already has a teacher, or a different level)."
-                flash(msg, "success" if added else "error")
+                        notes.append(f"{subj['name']} already has a whole-subject teacher")
+                else:
+                    if not some:
+                        skipped += 1
+                        notes.append(f"{subj['name']} has only {len(papers)} papers")
+                        continue
+                    for p in some:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO assignment_papers (assignment_id, paper, teacher_id) VALUES (?, ?, ?)",
+                            (asg["id"], p, teacher_id),
+                        )
+                    added += 1
+            conn.commit()
+            msg = f"{added} assignment(s) saved."
+            if skipped:
+                msg += f" {skipped} skipped" + (f": {'; '.join(notes)}." if notes else " (a different level).")
+            flash(msg, "success" if added else "error")
         elif action == "reassign":
-            execute(
-                "UPDATE assignments SET teacher_id = ? WHERE id = ?",
-                (request.form.get("teacher_id", type=int) or None, request.form.get("assignment_id", type=int)),
-            )
+            asg = _assignment_in_scope(request.form.get("assignment_id", type=int))
+            execute("UPDATE assignments SET teacher_id = ? WHERE id = ?", (request.form.get("teacher_id", type=int) or None, asg["id"]))
             flash("Teacher changed.", "success")
+        elif action == "remove_marker":
+            row = query("SELECT * FROM assignment_papers WHERE id = ?", (request.form.get("marker_id", type=int),), one=True)
+            if row is None:
+                abort(404)
+            _assignment_in_scope(row["assignment_id"])
+            execute("DELETE FROM assignment_papers WHERE id = ?", (row["id"],))
+            flash("Paper marker removed. Marks already entered are kept.", "info")
         elif action == "delete":
-            execute("DELETE FROM assignments WHERE id = ?", (request.form.get("assignment_id", type=int),))
+            asg = _assignment_in_scope(request.form.get("assignment_id", type=int))
+            execute("DELETE FROM assignments WHERE id = ?", (asg["id"],))
             flash("Assignment removed. Marks already entered are kept.", "info")
         return redirect(url_for("admin_assignments"))
+    rows = assignment_progress(f"WHERE c.level IN ({lv_marks})", levels)
+    marker_rows = {}
+    if rows:
+        ids = [r["id"] for r in rows]
+        for m in query(
+            f"SELECT ap.id, ap.assignment_id, ap.paper, u.full_name FROM assignment_papers ap JOIN users u ON u.id = ap.teacher_id "
+            f"WHERE ap.assignment_id IN ({','.join('?' * len(ids))}) ORDER BY ap.paper, u.full_name",
+            ids,
+        ):
+            marker_rows.setdefault(m["assignment_id"], []).append(m)
     return render_template(
         "admin_assignments.html",
-        assignments=assignment_progress(),
-        teachers=query("SELECT * FROM users WHERE active = 1 ORDER BY full_name"),
-        classes=query("SELECT * FROM classes ORDER BY level DESC, name"),
-        subjects=query("SELECT * FROM subjects ORDER BY level DESC, sort_order, name"),
+        assignments=rows,
+        marker_rows=marker_rows,
+        teachers=query("SELECT * FROM users WHERE active = 1 AND role = 'teacher' ORDER BY full_name"),
+        classes=query(f"SELECT * FROM classes WHERE level IN ({lv_marks}) ORDER BY level DESC, name", levels),
+        subjects=query(f"SELECT * FROM subjects WHERE level IN ({lv_marks}) ORDER BY level DESC, sort_order, name", levels),
     )
 
 
@@ -1082,15 +1300,17 @@ def admin_grading():
     if request.method == "POST":
         level = request.form.get("level", "")
         if level == "general":
-            n = to_float(request.form.get("min_subjects_pass"))
-            if n is None or n < 1 or n != int(n):
-                flash("The number of subjects must be a whole number of 1 or more.", "error")
-            else:
-                set_setting("min_subjects_pass", str(int(n)))
-                flash(f"Candidates now need {int(n)} subjects to count as passing.", "success")
+            for lv in managed_levels():
+                n = to_float(request.form.get(f"min_subjects_pass_{lv}"))
+                if n is None or n < 1 or n != int(n):
+                    flash("The number of subjects must be a whole number of 1 or more.", "error")
+                    return redirect(url_for("admin_grading"))
+                set_setting(f"min_subjects_pass_{lv}", str(int(n)))
+            flash("Pass rule saved.", "success")
             return redirect(url_for("admin_grading"))
         if level not in LEVELS:
             abort(400)
+        require_level(level)
         grades = request.form.getlist("grade")
         mins = request.form.getlist("min_score")
         passes = set(request.form.getlist("is_pass"))
@@ -1124,8 +1344,8 @@ def admin_grading():
         return redirect(url_for("admin_grading"))
     return render_template(
         "admin_grading.html",
-        scales={lv: load_scale(lv) for lv in LEVELS},
-        min_subjects=get_settings().get("min_subjects_pass", "4"),
+        scales={lv: load_scale(lv) for lv in managed_levels()},
+        min_subjects={lv: pass_threshold(lv) for lv in managed_levels()},
     )
 
 

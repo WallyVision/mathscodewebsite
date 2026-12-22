@@ -8,8 +8,16 @@ in **PDF**, **Word (.docx)** and **Excel (.xlsx)**. O Level and A Level are alwa
 
 ## Features
 
-- **Roles:** `teacher` (sees and edits only the class/subject pairs assigned to them),
-  `vp` (Vice Principal / Principal: everything), `admin` (same as `vp`).
+- **Roles:** `teacher` (sees and edits only the class/subject papers assigned to them),
+  `vp` (Vice Principal / Principal), `admin`. A VP can be limited to **one level** (an O Level VP and an
+  A Level VP): they then see and manage only that level's classes, subjects, assignments, grading, marks and
+  downloads. A VP for both levels (or an admin) also manages the VP accounts.
+- **Paper markers:** a class/subject can have a whole-subject teacher, and/or teachers for single papers
+  (e.g. one teacher marks Paper 1, another Papers 2 and 3). Each teacher can enter only their own papers; the
+  others are shown greyed out. Each save writes only the boxes that teacher changed, so markers working on the
+  same subject at the same time never overwrite each other. The subject can be submitted once every paper is
+  entered for every student.
+- **Papers per subject:** each subject has 2 or 3 papers (e.g. O Level sciences with a practical Paper 3).
   Passwords are hashed with `werkzeug.security`; every form has a CSRF token.
 - **Mark entry:** a spreadsheet-like grid with a live score and grade as marks are typed
   (Enter moves down the column). Marks are checked against each paper's maximum, and nothing is saved if a row is wrong.
@@ -18,7 +26,7 @@ in **PDF**, **Word (.docx)** and **Excel (.xlsx)**. O Level and A Level are alwa
   every subject's progress and status in the **submission tracker** and can lock or unlock any subject.
   A subject cannot be submitted while a student has a paper missing.
 - **Configurable grading:** grade letters, minimum scores, which grades count as a pass, and the
-  "passed N subjects and above" threshold (4 by default) are all edited on the **Grading** page.
+  "passed N subjects and above" threshold (4 by default, set separately for O and A Level) are all edited on the **Grading** page.
   - Default O Level: A ≥ 70, B ≥ 60, C ≥ 50 (pass); D ≥ 45, E ≥ 40, U (fail)
   - Default A Level: A ≥ 80, B ≥ 70, C ≥ 60, D ≥ 50, E ≥ 40 (pass); F (fail)
 - **Per-subject paper setup:** maximum mark and weight for each paper (see "How scores are worked out").

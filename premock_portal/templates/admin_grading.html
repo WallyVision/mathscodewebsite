@@ -5,11 +5,12 @@
 <p class="muted">A grade applies from its minimum score (weighted %) upwards. One grade must start at 0. Ticking "Pass" counts the grade as a subject pass. Grades are ranked by their minimum score, so the highest and lowest grades in the statistics follow this order. Changes apply to every result immediately.</p>
 <form method="post" class="card form-row">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="level" value="general">
-  <label>A candidate "passes" with at least <input name="min_subjects_pass" value="{{ min_subjects }}" class="tiny"> subjects passed</label>
+  <strong>A candidate "passes" with at least:</strong>
+  {% for code, lv in MY_LEVELS.items() %}<label>{{ lv.name_en }} <input name="min_subjects_pass_{{ code }}" value="{{ min_subjects[code] }}" class="tiny"> subjects passed</label>{% endfor %}
   <button class="btn primary">Save</button>
 </form>
 <div class="cards">
-{% for code, lv in LEVELS.items() %}
+{% for code, lv in MY_LEVELS.items() %}
 <form method="post" class="card">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="level" value="{{ code }}">
   <h2>{{ lv.name_en }}</h2>
