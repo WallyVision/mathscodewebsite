@@ -173,11 +173,21 @@ OLD_PLACEHOLDERS = {
 }
 
 
+def _sentence(text):
+    text = (text or "").strip()
+    return text.rstrip(".") + "." if text else ""
+
+
 def footer_text(values, label):
-    """Footer of every exported page, e.g.
-    'GBHS NYOM II. Pre-Mock O Level Result Sheet. Developed at WallyvisionLab.'"""
-    parts = [values.get("footer_name") or values.get("school_name_en"), label, values.get("footer_credit")]
-    return " ".join(p.strip().rstrip(".") + "." for p in parts if p and p.strip())
+    """Left part of every exported page's footer, e.g.
+    'GBHS NYOM II. Pre-Mock O Level Result Sheet.'"""
+    parts = [values.get("footer_name") or values.get("school_name_en"), label]
+    return " ".join(_sentence(p) for p in parts if p and p.strip())
+
+
+def footer_credit(values):
+    """Centre part of the footer, e.g. 'Developed at WallyvisionLab.'"""
+    return _sentence(values.get("footer_credit"))
 
 
 def letterhead_lines(values):

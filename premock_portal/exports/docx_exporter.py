@@ -6,12 +6,12 @@ import io
 from docx import Document
 from docx.enum.section import WD_ORIENT
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Mm, Pt, RGBColor
+from docx.shared import Cm, Inches, Mm, Pt, RGBColor
 
-from database import footer_text
+from database import footer_credit, footer_text
 from grading import subject_label
 
 SERIF = "Times New Roman"
@@ -162,9 +162,18 @@ def _new_document(lh, generated, footer_label):
     # Footer: label | generated | Page X of Y
     footer = section.footer
     footer.is_linked_to_previous = False
+    doc.styles["Footer"].font.size = Pt(8)  # page-number fields follow the style
+    doc.styles["Footer"].font.name = SERIF
     fp = footer.paragraphs[0]
-    fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    _set_font(fp.add_run(f"{footer_text(lh, footer_label)}   Page "), 8)
+    fp.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    tabs = fp.paragraph_format.tab_stops
+    # The Footer style has its own tabs at 3.25" and 6.5"; clear them and
+    # put centre and right tabs where this landscape page needs them.
+    tabs.add_tab_stop(Inches(3.25), WD_TAB_ALIGNMENT.CLEAR)
+    tabs.add_tab_stop(Inches(6.5), WD_TAB_ALIGNMENT.CLEAR)
+    tabs.add_tab_stop(int(usable / 2), WD_TAB_ALIGNMENT.CENTER)
+    tabs.add_tab_stop(usable, WD_TAB_ALIGNMENT.RIGHT)
+    _set_font(fp.add_run(f"{footer_text(lh, footer_label)}\t{footer_credit(lh)}\tPage "), 8)
     _field(fp, "PAGE")
     _set_font(fp.add_run(" of "), 8)
     _field(fp, "NUMPAGES")

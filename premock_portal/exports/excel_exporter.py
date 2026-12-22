@@ -8,7 +8,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.page import PageMargins
 
-from database import footer_text
+from database import footer_credit, footer_text
 from grading import subject_label
 
 SERIF = "Times New Roman"
@@ -204,6 +204,7 @@ def _page_setup(ws, header_row, lh, footer_label):
     ws.print_title_rows = f"{header_row}:{header_row}"
     ws.print_options.horizontalCentered = True
     ws.oddFooter.left.text = footer_text(lh, footer_label)
+    ws.oddFooter.center.text = footer_credit(lh)
     ws.oddFooter.right.text = "Page &P of &N"
     ws.sheet_view.showGridLines = False
 

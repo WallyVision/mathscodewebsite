@@ -38,6 +38,7 @@ from database import (
     init_db,
     letterhead_lines,
     footer_text,
+    footer_credit,
     query,
     set_setting,
     DEFAULT_SETTINGS,
@@ -113,6 +114,7 @@ def inject_globals():
         "is_manager": bool(g.get("user") and g.user["role"] in MANAGER_ROLES),
         "subject_label": subject_label,
         "footer_text": footer_text,
+        "footer_credit": footer_credit,
     }
 
 
