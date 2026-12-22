@@ -18,7 +18,7 @@
     <h3>Import a list</h3>
     <p class="muted">Paste or upload a CSV. With a header row, columns are found by name, e.g. <code>Unique ID, Full name, Sex</code> (Unique ID goes into Matricule). Without one, lines are read as <code>Candidate No, Matricule, Name, Sex</code>. Students already in the class are skipped, so importing the same list twice is safe.</p>
     <textarea name="csv_text" rows="6" placeholder="10001, MAT0001, TABE Ngozi&#10;10002, MAT0002, NKENG Brenda"></textarea>
-    <label>…or upload a CSV file <input type="file" name="csv_file" accept=".csv,text/csv"></label>
+    <label>…or upload a file (CSV or Excel .xlsx) <input type="file" name="csv_file" accept=".csv,.txt,.xlsx,text/csv"></label>
     <button class="btn primary">Import</button>
   </form>
 </div>

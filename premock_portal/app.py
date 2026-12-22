@@ -655,14 +655,20 @@ def admin_students(class_id):
             execute("DELETE FROM students WHERE id = ? AND class_id = ?", (sid, class_id))
             flash("Student removed, with their marks.", "info")
         elif action == "import":
-            text = request.form.get("csv_text", "")
             upload = request.files.get("csv_file")
-            if upload and upload.filename:
-                text = upload.read().decode("utf-8-sig", errors="replace")
-            added, skipped, conflicts = _import_students(text, class_id)
-            for c in conflicts:
-                flash(f"Not imported: {c}. A student can only be in one class. "
-                      "If they belong here, move them from that class's Students page.", "error")
+            try:
+                if upload and upload.filename:
+                    rows = _read_table(upload.read())
+                else:
+                    rows = _read_table(request.form.get("csv_text", ""))
+            except ValueError as exc:
+                flash(str(exc), "error")
+                return redirect(url_for("admin_students", class_id=class_id))
+            added, skipped, conflicts = _import_students(rows, class_id)
+            if conflicts:
+                shown = "; ".join(conflicts[:5]) + (f"; and {len(conflicts) - 5} more" if len(conflicts) > 5 else "")
+                flash(f"{len(conflicts)} student(s) not imported because they are already in another class: {shown}. "
+                      "A student can only be in one class. If one belongs here, move them from that class's Students page.", "error")
             if skipped:
                 flash(f"{skipped} line(s) skipped: the student is already in this class.", "info")
             audit(g.user["id"], "import_students", f"class {class_id}: {added}")
@@ -686,13 +692,58 @@ HEADER_ALIASES = {
 }
 
 
-def _import_students(text, class_id):
-    """Add students from CSV text. With a header row, columns are found by
+def _cell_text(value):
+    """Spreadsheet cell to text: 232734803.0 -> '232734803'."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def _read_table(data):
+    """Rows from an uploaded or pasted class list. Accepts CSV with commas,
+    semicolons (French Excel) or tabs, in UTF-8, UTF-16 ("Unicode text") or
+    Windows-1252, and Excel .xlsx workbooks (first sheet)."""
+    if isinstance(data, bytes):
+        if data[:2] == b"PK":  # .xlsx is a zip file
+            from openpyxl import load_workbook
+
+            try:
+                wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+            except Exception as exc:  # noqa: BLE001 - any unreadable workbook
+                raise ValueError("That Excel file could not be read. Save it again as .xlsx or CSV and retry.") from exc
+            rows = [[_cell_text(v) for v in row] for row in wb.worksheets[0].iter_rows(values_only=True)]
+            return [r for r in rows if any(r)]
+        if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            text = data.decode("utf-16")
+        else:
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                text = data.decode("cp1252", errors="replace")
+    else:
+        text = data
+    if data and isinstance(data, bytes) and b"\x00" in data[:2000] and data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+        raise ValueError("That file is not a CSV or Excel file. Upload the .csv list, or an .xlsx workbook.")
+    text = text.replace("\x00", "")
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return []
+    first = lines[0]
+    delimiter = max(",;\t", key=first.count)
+    if first.count(delimiter) == 0:
+        delimiter = ","
+    rows = [[c.strip() for c in r] for r in csv.reader(lines, delimiter=delimiter)]
+    return [r for r in rows if any(r)]
+
+
+def _import_students(rows, class_id):
+    """Add students from table rows. With a header row, columns are found by
     name (e.g. "Unique ID, Full name, Sex"); without one they are read as
     Candidate No, Matricule, Name[, Sex]. A student whose matricule (or, with
     no matricule, name) is already in the class is skipped, so the same file
     can be imported twice safely."""
-    rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
     if not rows:
         return 0, 0
     cols = None
