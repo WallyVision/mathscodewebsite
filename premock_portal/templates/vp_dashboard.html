@@ -7,7 +7,7 @@
   {% for code, lv in LEVELS.items() %}
   {% set s = summaries[code] %}
   <div class="card stat lvl-border-{{ code }}">
-    <h2>{{ lv.name_en }} <small class="muted"><em>{{ lv.name_fr }}</em></small></h2>
+    <h2>{{ lv.name_en }}</h2>
     <div class="kpis">
       <div><b>{{ s.registered }}</b><span>registered</span></div>
       <div><b>{{ s.sat }}</b><span>sat</span></div>
