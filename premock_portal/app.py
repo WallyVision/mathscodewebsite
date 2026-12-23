@@ -167,6 +167,18 @@ def full_manager(user=None):
     return len(managed_levels(user)) == len(LEVELS)
 
 
+def teacher_levels(user_id):
+    """Levels where a teacher marks a whole subject or a paper."""
+    return {
+        r["level"]
+        for r in query(
+            "SELECT DISTINCT c.level FROM assignments a JOIN classes c ON c.id = a.class_id "
+            "WHERE a.teacher_id = ? OR EXISTS (SELECT 1 FROM assignment_papers ap WHERE ap.assignment_id = a.id AND ap.teacher_id = ?)",
+            (user_id, user_id),
+        )
+    }
+
+
 def require_level(level):
     if level not in managed_levels():
         abort(403)
@@ -786,6 +798,13 @@ def admin_users():
             if target["role"] in MANAGER_ROLES and uid != g.user["id"] and not full_manager():
                 flash("Only a Vice Principal for both levels, or an administrator, can change another Vice Principal's account.", "error")
                 return redirect(url_for("admin_users"))
+            other_levels = teacher_levels(uid) - set(managed_levels())
+            if action in ("toggle", "delete") and target["role"] == "teacher" and other_levels:
+                names = " and ".join(LEVELS[lv]["name_en"] for lv in sorted(other_levels))
+                flash(f"{target['full_name']} also marks {names}, so only a Vice Principal for both levels can "
+                      f"{'deactivate' if action == 'toggle' else 'delete'} this account. "
+                      "To stop them marking your level, remove their assignments instead.", "error")
+                return redirect(url_for("admin_users"))
             if action == "set_level":
                 lv = request.form.get("vp_level") or None
                 if target["role"] != "vp" or (lv and lv not in LEVELS) or uid == g.user["id"]:
@@ -816,7 +835,9 @@ def admin_users():
                     audit(g.user["id"], "delete_user", target["username"])
                     flash(f"{target['username']} deleted. Their subjects are now unassigned.", "info")
         return redirect(url_for("admin_users"))
-    users = query("SELECT * FROM users ORDER BY role DESC, full_name")
+    users = [dict(u) for u in query("SELECT * FROM users ORDER BY role DESC, full_name")]
+    for u in users:
+        u["levels"] = sorted(teacher_levels(u["id"]), reverse=True) if u["role"] == "teacher" else []
     return render_template("admin_users.html", users=users, can_manage_vps=full_manager())
 
 

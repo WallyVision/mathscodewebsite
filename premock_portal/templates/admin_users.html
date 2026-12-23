@@ -35,7 +35,7 @@
   {% for u in users %}
   <tr class="{{ '' if u.active else 'muted' }}">
     <td>{% if u.id != current_user.id and (u.role == 'teacher' or can_manage_vps) %}<input type="checkbox" name="sheet_user" value="{{ u.id }}" form="sheet-form" {{ 'checked' if u.role == 'teacher' and u.active }}>{% endif %}</td>
-    <td class="left">{{ u.full_name }}</td><td>{{ u.username }}</td><td>{{ ROLES[u.role] }}{% if u.role == 'vp' %}<br>
+    <td class="left">{{ u.full_name }}</td><td>{{ u.username }}</td><td>{{ ROLES[u.role] }}{% if u.levels %}<br>{% for lv in u.levels %}<span class="tag lvl-{{ lv }}">{{ lv }} Level</span> {% endfor %}{% endif %}{% if u.role == 'vp' %}<br>
       {% if can_manage_vps and u.id != current_user.id %}<form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="set_level"><input type="hidden" name="user_id" value="{{ u.id }}">
         <select name="vp_level" onchange="this.form.submit()"><option value="">Both levels</option>{% for code, lv in LEVELS.items() %}<option value="{{ code }}" {{ 'selected' if u.level == code }}>{{ lv.name_en }} only</option>{% endfor %}</select></form>
       {% else %}<small class="muted">{{ LEVELS[u.level].name_en ~ ' only' if u.level else 'Both levels' }}</small>{% endif %}{% endif %}</td>
