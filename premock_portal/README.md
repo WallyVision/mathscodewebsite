@@ -29,6 +29,8 @@ in **PDF**, **Word (.docx)** and **Excel (.xlsx)**. O Level and A Level are alwa
   "passed N subjects and above" threshold (4 by default, set separately for O and A Level) are all edited on the **Grading** page.
   - Default O Level: A ≥ 70, B ≥ 60, C ≥ 50 (pass); D ≥ 45, E ≥ 40, U (fail)
   - Default A Level: A ≥ 80, B ≥ 70, C ≥ 60, D ≥ 50, E ≥ 40 (pass); F (fail)
+- **Default papers:** O Level P1 out of 50 (40%), P2 out of 100 (60%). A Level P1 out of 50 (40%),
+  P2 and P3 out of 100 (30% each). Each subject can be changed on the Subjects page.
 - **Per-subject paper setup:** maximum mark and weight for each paper (see "How scores are worked out").
 - **Exports**, separate routes and templates per level, optionally filtered to one class:
 

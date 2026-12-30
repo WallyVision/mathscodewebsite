@@ -145,7 +145,8 @@ STANDARD_SUBJECTS = {
 # O Level: Paper 1 out of 50 counts 40%, Paper 2 out of 100 counts 60%.
 DEFAULT_PAPERS = {
     "O": {"p1": (50, 40), "p2": (100, 60)},
-    "A": {"p1": (100, 1), "p2": (100, 1), "p3": (100, 1)},
+    # A Level: Paper 1 out of 50 counts 40%, Papers 2 and 3 out of 100 count 30% each.
+    "A": {"p1": (50, 40), "p2": (100, 30), "p3": (100, 30)},
 }
 
 DEFAULT_SETTINGS = {
@@ -302,6 +303,18 @@ def init_db(app):
         subject_cols = {r[1] for r in conn.execute("PRAGMA table_info(subjects)")}
         if "paper_count" not in subject_cols:
             conn.execute("ALTER TABLE subjects ADD COLUMN paper_count INTEGER")
+        # A Level subjects still on the first placeholder papers (all out of
+        # 100, equal weights) move to the school's rule. P1 marks already
+        # entered keep their value: 60/100 becomes 30/50.
+        old_a = [r[0] for r in conn.execute(
+            "SELECT id FROM subjects WHERE level = 'A' AND p1_max = 100 AND p1_weight = 1 "
+            "AND p2_max = 100 AND p2_weight = 1 AND p3_max = 100 AND p3_weight = 1"
+        )]
+        for sid in old_a:
+            conn.execute("UPDATE marks SET p1 = p1 * 50.0 / 100 WHERE subject_id = ? AND p1 IS NOT NULL", (sid,))
+            conn.execute(
+                "UPDATE subjects SET p1_max = 50, p1_weight = 40, p2_weight = 30, p3_weight = 30 WHERE id = ?", (sid,)
+            )
         user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
         if "level" not in user_cols:
             # For a VP: 'O' or 'A' limits them to that level; empty = both levels.
