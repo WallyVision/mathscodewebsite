@@ -29,6 +29,23 @@
   the score and grade appear once every paper is in. Your saves never change the other papers.</div>
 {% endif %}
 
+{% if can_edit %}
+<div class="card out-of">
+  <b>Marked out of</b> <span class="muted">— if you marked a paper out of a different total, set it here and type the marks as on the scripts. They convert automatically.</span>
+  <div class="form-row">
+  {% for p in mine %}
+    <form method="post" class="inline out-of-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="set_out_of"><input type="hidden" name="paper" value="{{ p }}">
+      <label>{{ PAPER_NAMES[p] }} marked out of
+        <input name="out_of" value="{{ out_of[p]|round(2)|string|replace('.0','') }}" class="tiny" inputmode="decimal" required></label>
+      <button class="btn small" onclick="return !window.__dirty || confirm('Save your marks first? Unsaved marks on this page will be lost.') ">Set</button>
+      {% if out_of[p] != subject[p ~ '_max'] %}<span class="tag warn">converted to /{{ subject[p ~ '_max']|round(1)|string|replace('.0','') }}</span>{% endif %}
+    </form>
+  {% endfor %}
+  </div>
+</div>
+{% endif %}
+
 <div class="card scale-hint">
   Grades: {% for g in scale %}<span class="tag {{ 'ok' if g.is_pass else 'bad' }}">{{ g.grade }} ≥ {{ g.min_score|round(1)|string|replace('.0','') }}%</span> {% endfor %}
   <span class="muted">Leave a row empty if the student does not take this subject. Tick ABS if they were absent. Enter 0 for a missed paper.</span>
@@ -42,7 +59,7 @@
   <table class="grid marks">
     <thead>
       <tr><th>#</th><th>Unique ID / Cand. No.</th><th>Name</th><th>Sex</th>
-      {% for p in papers %}<th class="{{ '' if p in mine else 'theirs' }}">{{ PAPER_NAMES[p] }}<br><small>/ {{ subject[p ~ '_max']|round(1)|string|replace('.0','') }}{% if p not in mine %} · not yours{% endif %}</small></th>{% endfor %}
+      {% for p in papers %}<th class="{{ '' if p in mine else 'theirs' }}">{{ PAPER_NAMES[p] }}<br><small>/ {{ out_of[p]|round(2)|string|replace('.0','') }}{% if out_of[p] != subject[p ~ '_max'] %} → /{{ subject[p ~ '_max']|round(1)|string|replace('.0','') }}{% endif %}{% if p not in mine %} · not yours{% endif %}</small></th>{% endfor %}
       <th>ABS</th><th>Score %</th><th>Grade</th></tr>
     </thead>
     <tbody>
@@ -55,7 +72,7 @@
         <td>{{ r.student.sex or '' }}</td>
         {% for p in papers %}
         {% set editable = can_edit and p in mine %}
-        <td class="{{ '' if p in mine else 'theirs' }}"><input class="mark" name="{{ p }}_{{ sid }}" value="{{ r['values'][p] }}" inputmode="decimal" data-paper="{{ p }}" data-max="{{ subject[p ~ '_max'] }}" {{ 'disabled' if not editable }} autocomplete="off">
+        <td class="{{ '' if p in mine else 'theirs' }}"><input class="mark" name="{{ p }}_{{ sid }}" value="{{ r['values'][p] }}" inputmode="decimal" data-paper="{{ p }}" data-max="{{ out_of[p] }}" {{ 'disabled' if not editable }} autocomplete="off">
           {% if editable %}<input type="hidden" name="orig_{{ p }}_{{ sid }}" value="{{ r.orig[p] }}">{% endif %}</td>
         {% endfor %}
         <td><input type="checkbox" class="abs" name="abs_{{ sid }}" value="1" {{ 'checked' if r['values'].absent }} {{ 'disabled' if not can_edit }}>
@@ -88,7 +105,8 @@
 {% block scripts %}
 <script>
 const SCALE = {{ scale | tojson }};
-const META = {{ {'p1': [subject.p1_max, subject.p1_weight], 'p2': [subject.p2_max, subject.p2_weight], 'p3': [subject.p3_max, subject.p3_weight]} | tojson }};
+// [what the teacher marks out of, weight]: the score only needs mark/out_of.
+const META = {{ {'p1': [out_of.get('p1', subject.p1_max), subject.p1_weight], 'p2': [out_of.get('p2', subject.p2_max), subject.p2_weight], 'p3': [out_of.get('p3', subject.p3_max), subject.p3_weight]} | tojson }};
 const PAPERS = {{ papers | list | tojson }};
 function recompute(tr) {
   const abs = tr.querySelector('.abs');

@@ -55,6 +55,9 @@ in **PDF**, **Word (.docx)** and **Excel (.xlsx)**. O Level and A Level are alwa
   as one list or one cut-out slip per person. Passwords are stored only as hashes and cannot be read back, so
   "Include new passwords" gives each ticked user a fresh password, printed on the sheet (saved only once the PDF
   is made). A user with a handed-out password (from the sheet, or set by the VP) must choose their own at first sign-in.
+- **Marked out of:** on the marks page a teacher can say they marked a paper out of a different total (e.g.
+  Paper 2 out of 60). They type the marks as on the scripts; the platform stores and grades them on the
+  paper's official total (45/60 becomes 75/100). Changing it later keeps the numbers already typed.
 - **Teacher mark sheets:** from their dashboard or the marks page, a teacher downloads the marks of a
   class/subject (all papers, score and grade) as PDF or Excel, with a signature line. A VP can download any
   mark sheet of their level.

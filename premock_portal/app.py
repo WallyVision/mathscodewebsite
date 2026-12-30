@@ -398,6 +398,21 @@ def teacher_dashboard():
     return render_template("teacher_dashboard.html", assignments=rows)
 
 
+def paper_out_of(assignment_id, subject, papers):
+    """{paper: what the teacher marked it out of} — the official maximum
+    unless a different "marked out of" was set for this class/subject."""
+    custom = {r["paper"]: r["out_of"] for r in query(
+        "SELECT paper, out_of FROM assignment_paper_scale WHERE assignment_id = ?", (assignment_id,))}
+    return {p: custom.get(p, subject[f"{p}_max"]) for p in papers}
+
+
+def to_teacher_scale(value, official_max, out_of):
+    """Stored (official) mark -> the number the teacher typed."""
+    if value is None:
+        return None
+    return round(value * out_of / official_max, 2) if out_of != official_max else value
+
+
 def _fmt_mark(value):
     return "" if value is None else f"{value:g}"
 
@@ -426,6 +441,44 @@ def enter_marks(assignment_id):
     is_manager = g.user["role"] in MANAGER_ROLES
     can_edit = bool(mine) and (not asg["locked"] or is_manager)
     scale = load_scale(level)
+    out_of = paper_out_of(assignment_id, subject, papers)
+
+    def shown(m, p):
+        return _fmt_mark(to_teacher_scale(m[p], subject[f"{p}_max"], out_of[p]) if m else None)
+
+    if request.method == "POST" and request.form.get("action") == "set_out_of":
+        p = request.form.get("paper")
+        new = to_float((request.form.get("out_of") or "").replace(",", "."))
+        if not can_edit or p not in mine:
+            abort(403)
+        if new is None or new <= 0 or new > 1000:
+            flash("“Marked out of” must be a number above 0.", "error")
+            return redirect(url_for("enter_marks", assignment_id=assignment_id))
+        official, old = subject[f"{p}_max"], out_of[p]
+        conn = get_db()
+        if new == official:
+            conn.execute("DELETE FROM assignment_paper_scale WHERE assignment_id = ? AND paper = ?", (assignment_id, p))
+        else:
+            conn.execute(
+                "INSERT INTO assignment_paper_scale (assignment_id, paper, out_of) VALUES (?, ?, ?) "
+                "ON CONFLICT (assignment_id, paper) DO UPDATE SET out_of = excluded.out_of",
+                (assignment_id, p, new),
+            )
+        # Keep the numbers already typed: they are now read as out of `new`.
+        changed = conn.execute(
+            f"UPDATE marks SET {p} = {p} * ? / ? WHERE subject_id = ? AND {p} IS NOT NULL "
+            "AND student_id IN (SELECT id FROM students WHERE class_id = ?)",
+            (old, new, asg["subject_id"], asg["class_id"]),
+        ).rowcount
+        conn.commit()
+        audit(g.user["id"], "set_out_of", f"assignment {assignment_id} {p}: {old:g} -> {new:g}")
+        msg = f"{PAPER_NAMES[p]} is now marked out of {new:g}; it converts automatically to /{official:g}."
+        if new == official:
+            msg = f"{PAPER_NAMES[p]} is marked out of {official:g} again (no conversion)."
+        if changed:
+            msg += f" The {changed} mark(s) already entered keep the numbers you typed, now read as out of {new:g}."
+        flash(msg, "success")
+        return redirect(url_for("enter_marks", assignment_id=assignment_id))
 
     values = {}
     errors = {}
@@ -442,7 +495,7 @@ def enter_marks(assignment_id):
         for st in students:
             sid = st["id"]
             m = existing.get(sid)
-            values[sid] = {"absent": bool(m and m["absent"]), **{p: _fmt_mark(m[p] if m else None) for p in papers}}
+            values[sid] = {"absent": bool(m and m["absent"]), **{p: shown(m, p) for p in papers}}
             change = {}
             absent = request.form.get(f"abs_{sid}") == "1"
             orig_absent = request.form.get(f"orig_abs_{sid}") == "1"
@@ -459,11 +512,12 @@ def enter_marks(assignment_id):
                     change[p] = None
                     continue
                 num = to_float(raw.replace(",", "."))
-                maximum = subject[f"{p}_max"]
+                maximum = out_of[p]
                 if num is None or num < 0 or num > maximum:
                     errors.setdefault(sid, []).append(f"{PAPER_NAMES[p]} must be a number from 0 to {maximum:g}")
                 else:
-                    change[p] = num
+                    # store on the official scale, e.g. 45 out of 60 -> 75 out of 100
+                    change[p] = num * subject[f"{p}_max"] / maximum if maximum != subject[f"{p}_max"] else num
             if change:
                 changes[sid] = change
 
@@ -521,7 +575,7 @@ def enter_marks(assignment_id):
     else:
         for st in students:
             m = existing.get(st["id"])
-            values[st["id"]] = {"absent": bool(m and m["absent"]), **{p: _fmt_mark(m[p] if m else None) for p in papers}}
+            values[st["id"]] = {"absent": bool(m and m["absent"]), **{p: shown(m, p) for p in papers}}
 
     rows = []
     for st in students:
@@ -531,7 +585,7 @@ def enter_marks(assignment_id):
             score = subject_score(subject, m)
             if score is not None:
                 grade = grade_for(score, scale)["grade"]
-        orig = {"absent": bool(m and m["absent"]), **{p: _fmt_mark(m[p] if m else None) for p in papers}}
+        orig = {"absent": bool(m and m["absent"]), **{p: shown(m, p) for p in papers}}
         rows.append({"student": st, "values": values[st["id"]], "orig": orig, "errors": errors.get(st["id"], []),
                      "score": score, "grade": grade})
 
@@ -541,6 +595,7 @@ def enter_marks(assignment_id):
         subject=subject,
         papers=papers,
         mine=mine,
+        out_of=out_of,
         markers_label=marker_label(asg, papers, markers),
         rows=rows,
         can_edit=can_edit,
@@ -554,6 +609,7 @@ def _marksheet_data(asg):
     papers = subject_papers(subject)
     markers = paper_markers([asg["id"]]).get(asg["id"], {})
     scale = load_scale(asg["level"])
+    out_of = paper_out_of(asg["id"], subject, papers)
     marks = {
         m["student_id"]: m
         for m in query(
@@ -568,7 +624,7 @@ def _marksheet_data(asg):
         score = subject_score(subject, m) if status == "complete" else None
         rows.append({
             "student": st,
-            "marks": {p: ("ABS" if status == "absent" else _fmt_mark(m[p] if m else None)) for p in papers},
+            "marks": {p: ("ABS" if status == "absent" else _fmt_mark(to_teacher_scale(m[p], subject[f"{p}_max"], out_of[p]) if m else None)) for p in papers},
             "score": "" if score is None else f"{score:g}",
             "grade": "ABS" if status == "absent" else (grade_for(score, scale)["grade"] if score is not None else ""),
         })
@@ -578,6 +634,8 @@ def _marksheet_data(asg):
         "subject": subject,
         "papers": papers,
         "paper_info": [(PAPER_NAMES[p], f"{subject[p + '_max']:g}", f"{subject[p + '_weight']:g}") for p in papers],
+        "out_of": out_of,
+        "converted": {p: out_of[p] != subject[f"{p}_max"] for p in papers},
         "markers_label": marker_label(asg, papers, markers),
         "my_papers": editable_papers(asg, papers, markers),
         "teacher": g.user["full_name"],

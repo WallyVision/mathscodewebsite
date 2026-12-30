@@ -68,6 +68,16 @@ CREATE TABLE IF NOT EXISTS assignment_papers (
     UNIQUE (assignment_id, paper, teacher_id)
 );
 
+-- A teacher who marked a paper out of something other than its official
+-- maximum (e.g. Paper 2 out of 60 instead of 100). Marks are stored on the
+-- official scale; the marks page shows and accepts them on this scale.
+CREATE TABLE IF NOT EXISTS assignment_paper_scale (
+    assignment_id INTEGER NOT NULL REFERENCES assignments (id) ON DELETE CASCADE,
+    paper         TEXT NOT NULL CHECK (paper IN ('p1', 'p2', 'p3')),
+    out_of        REAL NOT NULL CHECK (out_of > 0),
+    PRIMARY KEY (assignment_id, paper)
+);
+
 -- Raw paper marks: kept for calculation and audit, never printed on the
 -- result sheet.
 CREATE TABLE IF NOT EXISTS marks (

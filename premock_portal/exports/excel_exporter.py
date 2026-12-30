@@ -338,7 +338,7 @@ def build_marksheet(data, lh):
     ws.title = "Mark sheet"
     papers = data["papers"]
     headers = [("S/N", ""), ("Unique ID", ""), ("Name", "Nom et prénom"), ("Sex", "")]
-    headers += [(PAPER_LABELS[p], f"/ {data['subject'][p + '_max']:g}") for p in papers]
+    headers += [(PAPER_LABELS[p], f"/ {data['out_of'][p]:g}" + (f" → /{data['subject'][p + '_max']:g}" if data["converted"][p] else "")) for p in papers]
     headers += [("Score %", ""), ("Grade", "")]
     ncols = len(headers)
     widths = _fit_widths([5, 13, 44, 6] + [9] * len(papers) + [10, 8], 2)

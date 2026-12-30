@@ -26,7 +26,7 @@
 <table class="data">
   <thead><tr>
     <th>S/N</th><th>Unique ID</th><th>Name<span class="fr">Nom et prénom</span></th><th>Sex</th>
-    {% for p in data.papers %}<th class="{{ 'mine' if p in data.my_papers and data.my_papers|length < data.papers|length }}">{{ PAPER_NAMES[p] }}<span class="fr">/ {{ data.subject[p ~ '_max']|round(1)|string|replace('.0','') }}</span></th>{% endfor %}
+    {% for p in data.papers %}<th class="{{ 'mine' if p in data.my_papers and data.my_papers|length < data.papers|length }}">{{ PAPER_NAMES[p] }}<span class="fr">/ {{ data.out_of[p]|round(2)|string|replace('.0','') }}{% if data.converted[p] %} → /{{ data.subject[p ~ '_max']|round(1)|string|replace('.0','') }}{% endif %}</span></th>{% endfor %}
     <th>Score %</th><th>Grade</th>
   </tr></thead>
   <tbody>
@@ -40,6 +40,7 @@
   {% endfor %}
   </tbody>
 </table>
+{% if data.converted.values()|select|list %}<div class="legend">Marks are shown as the marker entered them. A paper shown as "/ 60 → /100" was marked out of 60; the platform converts it to /100 for the score and grade.</div>{% endif %}
 <table class="sigs"><tr>
   <td><div class="line">Marker's signature / <i>Signature du correcteur</i></div></td>
   <td><div class="line">HOD / Exam Board</div></td>
