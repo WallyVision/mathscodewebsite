@@ -9,8 +9,12 @@
       · Marked by: {{ markers_label }}
     </p>
   </div>
-  <div>
+  <div class="nowrap">
     {% if asg.locked %}<span class="tag ok">Submitted &amp; locked</span>{% else %}<span class="tag warn">Open for entry</span>{% endif %}
+    <div class="download-marks">Download my mark sheet:
+      <a class="btn small" href="{{ url_for('download_marksheet', assignment_id=asg.id, fmt='pdf') }}">PDF</a>
+      <a class="btn small" href="{{ url_for('download_marksheet', assignment_id=asg.id, fmt='xlsx') }}">Excel</a>
+    </div>
   </div>
 </div>
 

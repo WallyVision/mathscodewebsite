@@ -548,6 +548,96 @@ def enter_marks(assignment_id):
     )
 
 
+def _marksheet_data(asg):
+    """Everything a teacher's mark sheet needs: all papers, score, grade."""
+    subject = query("SELECT * FROM subjects WHERE id = ?", (asg["subject_id"],), one=True)
+    papers = subject_papers(subject)
+    markers = paper_markers([asg["id"]]).get(asg["id"], {})
+    scale = load_scale(asg["level"])
+    marks = {
+        m["student_id"]: m
+        for m in query(
+            "SELECT m.* FROM marks m JOIN students s ON s.id = m.student_id WHERE s.class_id = ? AND m.subject_id = ?",
+            (asg["class_id"], asg["subject_id"]),
+        )
+    }
+    rows = []
+    for st in query("SELECT * FROM students WHERE class_id = ? ORDER BY candidate_no, name", (asg["class_id"],)):
+        m = marks.get(st["id"])
+        status = mark_status(m, papers)
+        score = subject_score(subject, m) if status == "complete" else None
+        rows.append({
+            "student": st,
+            "marks": {p: ("ABS" if status == "absent" else _fmt_mark(m[p] if m else None)) for p in papers},
+            "score": "" if score is None else f"{score:g}",
+            "grade": "ABS" if status == "absent" else (grade_for(score, scale)["grade"] if score is not None else ""),
+        })
+    return {
+        "asg": asg,
+        "level": LEVELS[asg["level"]],
+        "subject": subject,
+        "papers": papers,
+        "paper_info": [(PAPER_NAMES[p], f"{subject[p + '_max']:g}", f"{subject[p + '_weight']:g}") for p in papers],
+        "markers_label": marker_label(asg, papers, markers),
+        "my_papers": editable_papers(asg, papers, markers),
+        "teacher": g.user["full_name"],
+        "rows": rows,
+        "entered": sum(1 for r in rows if r["grade"]),
+    }
+
+
+@app.route("/marks/<int:assignment_id>/marksheet.<fmt>")
+@login_required
+def download_marksheet(assignment_id, fmt):
+    """The teacher's own record of the marks for one class/subject."""
+    if fmt not in ("pdf", "xlsx"):
+        abort(404)
+    asg = assignment_or_404(assignment_id)
+    data = _marksheet_data(asg)
+    lh = letterhead()
+    name = "_".join(
+        "".join(ch if ch.isalnum() else "-" for ch in part).strip("-")
+        for part in ("MarkSheet", asg["subject_name"], asg["class_name"])
+    ) + "." + fmt
+    if fmt == "pdf":
+        from exports.pdf_exporter import render_pdf
+
+        try:
+            content = render_pdf("pdf_marksheet.html", data=data, lh=lh, generated="")
+        except OSError:
+            app.logger.exception("Mark sheet PDF failed")
+            flash("The PDF could not be made. Try the Excel download.", "error")
+            return redirect(url_for("enter_marks", assignment_id=assignment_id))
+    else:
+        from exports.excel_exporter import build_marksheet
+
+        content = build_marksheet(data, lh)
+    audit(g.user["id"], "download_marksheet", f"assignment {assignment_id} {fmt}")
+    return send_file(io.BytesIO(content), mimetype=MIMETYPES[fmt], as_attachment=True, download_name=name)
+
+
+@app.route("/admin/backup")
+@manager_required
+def download_backup():
+    """A consistent copy of the whole database, for safekeeping before updates."""
+    if not full_manager():
+        abort(403)
+    import sqlite3
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "premock.db")
+        dest = sqlite3.connect(path)
+        get_db().backup(dest)
+        dest.close()
+        with open(path, "rb") as fh:
+            content = fh.read()
+    audit(g.user["id"], "backup")
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+    return send_file(io.BytesIO(content), mimetype="application/octet-stream", as_attachment=True,
+                     download_name=f"premock_backup_{stamp}.db")
+
+
 @app.route("/marks/<int:assignment_id>/lock", methods=["POST"])
 @manager_required
 def toggle_lock(assignment_id):

@@ -328,3 +328,61 @@ def build_statistics(data, lh, generated):
     ws.freeze_panes = f"C{header_row + 1}"
     _page_setup(ws, header_row, lh, f"Pre-Mock {data['level']['code']} Level Subject Statistics")
     return _to_bytes(wb)
+
+
+def build_marksheet(data, lh):
+    """A teacher's mark sheet for one class/subject: raw paper marks, score
+    and grade, under the school letterhead."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Mark sheet"
+    papers = data["papers"]
+    headers = [("S/N", ""), ("Unique ID", ""), ("Name", "Nom et prénom"), ("Sex", "")]
+    headers += [(PAPER_LABELS[p], f"/ {data['subject'][p + '_max']:g}") for p in papers]
+    headers += [("Score %", ""), ("Grade", "")]
+    ncols = len(headers)
+    widths = _fit_widths([5, 13, 44, 6] + [9] * len(papers) + [10, 8], 2)
+
+    row = _letterhead(ws, lh, widths)
+    _merge_text(ws, row, 1, ncols, f"{lh['exam_title_en']} {lh['academic_year']} — MARK SHEET".upper(), _font(13, bold=True), height=18)
+    _merge_text(ws, row + 1, 1, ncols, f"{lh['exam_title_fr']} {lh['academic_year']} — Relevé de notes", _font(11, italic=True), height=16)
+    asg = data["asg"]
+    info = [
+        f"Subject: {asg['subject_name']}    Class: {asg['class_name']} ({data['level']['name_en']})",
+        "Papers: " + " · ".join(f"{n} /{mx} (weight {w})" for n, mx, w in data["paper_info"]) + f"    Marked by: {data['markers_label']}",
+        f"Printed by: {data['teacher']}    Entered: {data['entered']} of {len(data['rows'])} students" + ("    Submitted" if asg["locked"] else ""),
+    ]
+    for i, text in enumerate(info):
+        _merge_text(ws, row + 2 + i, 1, ncols, text, _font(10), LEFT)
+    row += 6
+    header_row = row
+    _header_row(ws, row, headers)
+    row += 1
+    for i, r in enumerate(data["rows"], start=1):
+        st = r["student"]
+        values = [i, st["matricule"] or st["candidate_no"] or "", st["name"], st["sex"] or ""]
+        for p in papers:
+            v = r["marks"][p]
+            try:
+                v = float(v) if v not in ("", "ABS") else v
+            except ValueError:
+                pass
+            values.append(v)
+        score = r["score"]
+        values += [float(score) if score else "", r["grade"]]
+        for c, v in enumerate(values, start=1):
+            cell = ws.cell(row=row, column=c, value=v)
+            cell.border = BOX
+            cell.font = _font(10, bold=(c == ncols))
+            cell.alignment = LEFT if c == 3 else CENTER
+            if i % 2 == 0:
+                cell.fill = ZEBRA
+        row += 1
+    _signatures(ws, row + 1, {"sig_hod": "Marker's signature", "sig_vp": "HOD / Exam Board", "sig_principal": "Date"}, ncols)
+    ws.freeze_panes = f"D{header_row + 1}"
+    _page_setup(ws, header_row, lh, "Pre-Mock Mark Sheet")
+    ws.page_setup.orientation = "portrait"
+    return _to_bytes(wb)
+
+
+PAPER_LABELS = {"p1": "P1", "p2": "P2", "p3": "P3"}

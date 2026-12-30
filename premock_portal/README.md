@@ -55,6 +55,12 @@ in **PDF**, **Word (.docx)** and **Excel (.xlsx)**. O Level and A Level are alwa
   as one list or one cut-out slip per person. Passwords are stored only as hashes and cannot be read back, so
   "Include new passwords" gives each ticked user a fresh password, printed on the sheet (saved only once the PDF
   is made). A user with a handed-out password (from the sheet, or set by the VP) must choose their own at first sign-in.
+- **Teacher mark sheets:** from their dashboard or the marks page, a teacher downloads the marks of a
+  class/subject (all papers, score and grade) as PDF or Excel, with a signature line. A VP can download any
+  mark sheet of their level.
+- **Database backup:** a VP for both levels can download a copy of the whole database from the Letterhead page.
+  Updates never delete data (the database lives on the volume, and schema changes only add columns/tables),
+  but keeping a backup before each update is cheap insurance.
 - **Activity log** of logins, saves, locks, exports and settings changes.
 - Import a class list by pasting or uploading CSV. With a header row the columns are found by name
   (e.g. `Unique ID, Full name, Sex`, the layout of the school's grade sheets); without one, lines are read as

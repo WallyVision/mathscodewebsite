@@ -1,0 +1,48 @@
+{% extends "pdf_base.html" %}
+{# A teacher's own record of the marks for one class/subject (raw paper marks). #}
+{% block orientation %}portrait{% endblock %}
+{% block doc_title %}Mark Sheet · {{ data.asg.subject_name }} · {{ data.asg.class_name }}{% endblock %}
+{% block footer_label %}Pre-Mock Mark Sheet{% endblock %}
+{% block body %}
+<style>
+  .meta-table { width: 100%; border-collapse: collapse; margin: 2px 0 6px; font-size: 9.5pt; }
+  .meta-table td { padding: 1.5px 4px; }
+  .meta-table td.k { color: #333; width: 18%; }
+  table.data td { font-size: 9.5pt; }
+  table.data th.mine { background: #d9e6f2; }
+</style>
+<div class="title">
+  <div class="en">{{ lh.exam_title_en }} {{ lh.academic_year }} — MARK SHEET</div>
+  <div class="fr">{{ lh.exam_title_fr }} {{ lh.academic_year }} — Relevé de notes</div>
+</div>
+<table class="meta-table">
+  <tr><td class="k">Subject / <i>Matière</i></td><td><b>{{ data.asg.subject_name }}</b></td>
+      <td class="k">Class / <i>Classe</i></td><td><b>{{ data.asg.class_name }}</b> ({{ data.level.name_en }})</td></tr>
+  <tr><td class="k">Marked by</td><td>{{ data.markers_label }}</td>
+      <td class="k">Papers</td><td>{% for n, mx, w in data.paper_info %}{{ n }} /{{ mx }} (weight {{ w }}){% if not loop.last %} · {% endif %}{% endfor %}</td></tr>
+  <tr><td class="k">Printed by</td><td>{{ data.teacher }}</td>
+      <td class="k">Entered</td><td>{{ data.entered }} of {{ data.rows|length }} students{% if data.asg.locked %} · <b>Submitted</b>{% endif %}</td></tr>
+</table>
+<table class="data">
+  <thead><tr>
+    <th>S/N</th><th>Unique ID</th><th>Name<span class="fr">Nom et prénom</span></th><th>Sex</th>
+    {% for p in data.papers %}<th class="{{ 'mine' if p in data.my_papers and data.my_papers|length < data.papers|length }}">{{ PAPER_NAMES[p] }}<span class="fr">/ {{ data.subject[p ~ '_max']|round(1)|string|replace('.0','') }}</span></th>{% endfor %}
+    <th>Score %</th><th>Grade</th>
+  </tr></thead>
+  <tbody>
+  {% for r in data.rows %}
+    <tr>
+      <td>{{ loop.index }}</td><td>{{ r.student.matricule or r.student.candidate_no or '' }}</td>
+      <td class="name">{{ r.student.name }}</td><td>{{ r.student.sex or '' }}</td>
+      {% for p in data.papers %}<td>{{ r.marks[p] }}</td>{% endfor %}
+      <td>{{ r.score }}</td><td class="strong">{{ r.grade }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<table class="sigs"><tr>
+  <td><div class="line">Marker's signature / <i>Signature du correcteur</i></div></td>
+  <td><div class="line">HOD / Exam Board</div></td>
+  <td><div class="line">Date</div></td>
+</tr></table>
+{% endblock %}

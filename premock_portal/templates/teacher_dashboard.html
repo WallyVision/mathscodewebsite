@@ -17,7 +17,9 @@ The subject can be submitted with <strong>Submit &amp; lock</strong> once every 
       <td>{{ a.subject_name }}{% if a.my_papers|length < a.papers|length %}<br><small class="muted">You mark {{ a.my_papers|map('upper')|join(', ') }}</small>{% endif %}</td>
       <td>{% include "_progress.html" %}</td>
       <td>{% if a.locked %}<span class="tag ok">Submitted</span>{% else %}<span class="tag warn">Open</span>{% endif %}</td>
-      <td><a class="btn small" href="{{ url_for('enter_marks', assignment_id=a.id) }}">{{ 'View' if a.locked else 'Enter marks' }}</a></td>
+      <td class="nowrap"><a class="btn small" href="{{ url_for('enter_marks', assignment_id=a.id) }}">{{ 'View' if a.locked else 'Enter marks' }}</a>
+        <a class="btn small ghost" href="{{ url_for('download_marksheet', assignment_id=a.id, fmt='pdf') }}" title="Download mark sheet (PDF)">PDF</a>
+        <a class="btn small ghost" href="{{ url_for('download_marksheet', assignment_id=a.id, fmt='xlsx') }}" title="Download mark sheet (Excel)">Excel</a></td>
     </tr>
   {% endfor %}
   </tbody>
